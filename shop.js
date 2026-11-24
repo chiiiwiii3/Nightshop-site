@@ -344,7 +344,8 @@ root.innerHTML = `
             <div class="pf-sub" id="pf-msg" hidden>
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
               <div id="pf-msg-list" class="stack"></div>
-              <p class="pf-note">To start a new conversation, go see Shadowman in the bathroom.</p>
+              <form id="pf-msg-form" class="msg-bar" hidden><input id="pf-msg-input" name="message" maxlength="1000" placeholder="Reply to the shadow…" autocomplete="off" required><button type="submit" aria-label="Send">➤</button></form>
+              <p class="pf-note" id="pf-msg-note">To start a new conversation, go see Shadowman in the bathroom.</p>
               <button type="button" class="pf-btn" id="pf-to-bath">🚪 See Shadowman</button>
             </div>
           </section>
@@ -775,7 +776,10 @@ function renderProfile() {
   $("#pf-count-open").textContent = openConvos.length; $("#pf-count-history").textContent = history.length;
   $$("#pf-msg-tabs [data-ptab]").forEach(btn => btn.classList.toggle("on", btn.dataset.ptab === pfTab));
   const shown = pfTab === "history" ? history : openConvos;
-  $("#pf-msg-list").innerHTML = shown.slice(0, 30).map(m => `<div class="row-card"><div><b>You</b><small>${safe(m.message)}</small>${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div></div>`).join("") || `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
+  const chatRows = [...shown].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-40);   // oldest first, like a chat
+  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `<div class="bubble me">${safe(m.message)}<small>${when(m.created_at)}</small></div>${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${safe(l)}</div>`).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
+  const live = pfTab !== "history" && openConvos.length > 0;                     // an open conversation can be continued right here
+  $("#pf-msg-form").hidden = !live; $("#pf-to-bath").hidden = live; $("#pf-msg-note").hidden = live;
   const isPat0 = () => getPin()?.type === "pattern";
   const hasPin = Boolean(getPin());
   $("#pf-pin-state").textContent = hasPin ? (isPat0() ? "(Pattern on · tap to change)" : "(On · tap to change)") : "(For phone security)";
@@ -1043,6 +1047,16 @@ async function loadMessages() {
   renderMyOrders();
   renderThread();
 }
+$("#pf-msg-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = $("#pf-msg-input"), message = input.value.trim(); if (!message) return;
+  const btn = event.submitter; if (btn) btn.disabled = true;
+  const { error } = await supabase.from("messages").insert({ customer_id: user.id, message });
+  if (btn) btn.disabled = false;
+  if (error) { toast("Message could not be sent.", "alert"); return; }
+  input.value = ""; await loadMessages(); renderProfile();
+  const list = $("#pf-msg-list"); list.scrollTop = list.scrollHeight;
+});
 $("#message-form").addEventListener("submit", async event => {
   event.preventDefault();
   const input = $("#member-message"), note = $("#message-note"), message = input.value.trim();
@@ -1291,8 +1305,9 @@ if (isOwner) {
     const rows = ownerRows(), plain = ownerPlain();
     $("#owner-tabs-count-active").textContent = rows.filter(r => !r.finished).length;
     $("#owner-tabs-count-history").textContent = rows.filter(r => r.finished).length;
-    $("#msg-tabs-count-active").textContent = plain.filter(m => !hasDone(m)).length + helpRows.length;
-    $("#msg-tabs-count-history").textContent = plain.filter(hasDone).length;
+    const convos = list => new Set(list.map(m => m.customer_id)).size;           // one conversation per member
+    $("#msg-tabs-count-active").textContent = convos(plain.filter(m => !hasDone(m))) + helpRows.length;
+    $("#msg-tabs-count-history").textContent = convos(plain.filter(hasDone));
     const fresh = plain.some(m => !hasDone(m) && !m.reply) || helpRows.length > 0;     // a message nobody has answered yet
     const mb = $("#msg-pane-btn"); if (mb) mb.classList.toggle("has-new", fresh);
     ownerFreshMsgs = fresh;
@@ -1419,11 +1434,10 @@ if (isOwner) {
     toast("Order reopened.");
     await Promise.all([loadOwnerMessages(), loadOwnerOrders()]);
   }
-  async function setMessageDone(id, done) {
-    const m = ownerMsgs.find(x => String(x.id) === String(id)); if (!m) return;
-    const reply = done ? (m.reply ? m.reply + "\n" : "") + DONE : (stripDone(m.reply) || null);
-    const { data, error } = await supabase.from("messages").update({ reply }).eq("id", m.id).select("id");
-    if (error || !(data || []).length) { console.error(error); toast("Could not update that message.", "alert"); return; }
+  async function setMessageDone(idList, done) {
+    const rows = String(idList).split(",").map(id => ownerMsgs.find(x => String(x.id) === id)).filter(Boolean); if (!rows.length) return;
+    const results = await Promise.all(rows.map(m => supabase.from("messages").update({ reply: done ? (m.reply ? m.reply + "\n" : "") + DONE : (stripDone(m.reply) || null) }).eq("id", m.id).select("id")));
+    if (results.some(x => x.error || !(x.data || []).length)) { console.error(results); toast("Could not update that conversation.", "alert"); return; }
     toast(done ? "Moved to History." : "Message reopened.");
     await loadOwnerMessages();
   }
@@ -1462,15 +1476,27 @@ if (isOwner) {
   };
   function renderOwnerMessages() {
     const box = $("#owner-messages");
-    const plain = ownerPlain().filter(m => msgTab === "history" ? hasDone(m) : !hasDone(m)).slice(0, 60);
+    const plain = ownerPlain().filter(m => msgTab === "history" ? hasDone(m) : !hasDone(m));
     refreshOwnerCounts();
-    patch(box, plain.map(m => {
-      const name = safe(ownerNames.get(m.customer_id) || "Member");
-      const lines = replyLines(m.reply).map(l => safe(l)).join("\n");
-      const head = `<b>${name}</b><small>${safe(m.message.replace(TAG, ""))} · ${when(m.created_at)}</small>${lines ? `<div class="reply">You: ${lines}</div>` : ""}`;
-      if (msgTab === "history") return `<div class="row-card msg is-done" data-msg="${safe(m.id ?? "")}"><div>${head}</div><div class="decide"><button type="button" class="d-wait" data-msg-reopen="${safe(m.id ?? "")}">↩ Reopen</button></div></div>`;
-      return `<form class="row-card msg reply-form" data-msg="${safe(m.id ?? "")}" data-append="1"><div>${head}<div class="msg-bar small-bar"><input data-draft="m:${safe(m.id ?? "")}" name="reply" maxlength="1000" placeholder="${lines ? "Send another reply…" : "Reply as the shadow…"}" autocomplete="off" required><button type="submit" aria-label="Send reply">➤</button></div><div class="decide"><button type="button" class="d-done" data-msg-done="${safe(m.id ?? "")}">✅ Done · move to history</button></div></div></form>`;
-    }).join("") || (msgTab === "history" ? "No old messages yet." : "No messages."));
+    // one card per member: the whole back-and-forth in one place, with one box to keep replying in
+    const groups = new Map();
+    plain.forEach(m => { const k = m.customer_id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m); });
+    const cards = [...groups.entries()].map(([cid, rows]) => {
+      rows.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
+      const name = safe(ownerNames.get(cid) || "Member"), latest = rows[rows.length - 1];
+      const ids = rows.map(m => m.id ?? "").join(" "), idList = rows.map(m => m.id ?? "").join(",");
+      const bubbles = rows.map(m => {
+        const out = [`<div class="bubble them">${safe(String(m.message).replace(TAG, ""))}<small>${when(m.created_at)}</small></div>`];
+        replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${safe(line)}</div>`));
+        return out.join("");
+      }).join("");
+      const head = `<span class="o-name">${name}</span><div class="chat">${bubbles}</div>`;
+      if (msgTab === "history") return { at: latest.created_at, html: `<div class="row-card msg is-done" data-msg="${safe(latest.id ?? "")}" data-msg-ids="${safe(ids)}"><div>${head}</div><div class="decide"><button type="button" class="d-wait" data-msg-reopen="${safe(idList)}">↩ Reopen</button></div></div>` };
+      const answered = rows.some(m => replyLines(m.reply).length);
+      return { at: latest.created_at, html: `<form class="row-card msg reply-form" data-msg="${safe(latest.id ?? "")}" data-msg-ids="${safe(ids)}" data-append="1"><div>${head}<div class="msg-bar small-bar"><input data-draft="m:${safe(cid)}" name="reply" maxlength="1000" placeholder="${answered ? "Send another reply…" : "Reply as the shadow…"}" autocomplete="off" required><button type="submit" aria-label="Send reply">➤</button></div><div class="decide"><button type="button" class="d-done" data-msg-done="${safe(idList)}">✅ Done · move to history</button></div></div></form>` };
+    });
+    cards.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    patch(box, cards.slice(0, 40).map(c => c.html).join("") || (msgTab === "history" ? "No old messages yet." : "No messages."));
   }
   ownerShow.order = id => {
     openProfile("orders");
@@ -1482,7 +1508,7 @@ if (isOwner) {
     openProfile("messages");
     const m = ownerMsgs.find(x => String(x.id) === String(id));
     setMsgTab(m && hasDone(m) ? "history" : "active");
-    setTimeout(() => flash($('#owner-messages [data-msg="' + id + '"]')), 100);
+    setTimeout(() => flash($('#owner-messages [data-msg-ids~="' + id + '"]')), 100);
   };
   async function sendOwnerReply(event) {
     event.preventDefault();

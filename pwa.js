@@ -69,13 +69,28 @@ async function enable(supabase) {
     console.error("register_push failed:", error);
     throw new Error("Alerts aren't set up on the server yet (the owner needs to run the alert setup). " + (error.message || ""));
   }
+  try { localStorage.setItem("ns-alerts", "on"); } catch { /* storage blocked */ }       // once on, they stay on until the person turns them off
 }
 async function disable(supabase) {
+  try { localStorage.setItem("ns-alerts", "off"); } catch { /* storage blocked */ }
   const sub = await current();
   if (sub) { try { await supabase.rpc("unregister_push", { p_endpoint: sub.endpoint }); } catch { /* ignore */ } await sub.unsubscribe(); }
 }
-// on sign out: stop alerts for this phone so the next person to sign in doesn't get this account's alerts
-async function release(supabase) { try { await disable(supabase); } catch { /* ignore */ } }
+// Alerts stay on at all times once turned on: signing out, being kicked out or reopening the app never turns them off.
+// Only "Turn alerts off" does. Each time the app opens, this quietly re-registers the phone if it dropped off.
+let keeping = false;
+async function keepOn(supabase) {
+  if (keeping) return; keeping = true;
+  try {
+    if (!pushOK() || Notification.permission !== "granted") return;
+    const sub = await current();
+    let pref = null; try { pref = localStorage.getItem("ns-alerts"); } catch { /* ignore */ }
+    if (pref === null && sub) { pref = "on"; try { localStorage.setItem("ns-alerts", "on"); } catch { /* ignore */ } }   // turned on before this update
+    if (pref === "on") await enable(supabase);
+  } catch (e) { console.warn("keepOn:", e && e.message); }
+  finally { keeping = false; }
+}
+async function release() { /* intentionally does nothing now: alerts are not turned off by signing out */ }
 
 function mountPanel(el, { supabase, toast }) {
   if (!el) return;
@@ -133,7 +148,7 @@ function inviteGate() {
 }
 if (document.readyState !== "loading") inviteGate(); else addEventListener("DOMContentLoaded", inviteGate);
 
-window.nightshopPwa = { mountPanel, release, openInstall };
+window.nightshopPwa = { mountPanel, release, openInstall, keepOn };
 
 /* the close button is painted into the corner of every pop-up frame: tapping that corner closes it */
 document.addEventListener("click", e => {

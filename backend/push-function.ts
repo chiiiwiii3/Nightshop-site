@@ -29,7 +29,8 @@ export function plan(table, type, rec, old) {
   if (table === "messages") {
     const orderId = tagOf(rec);
     if (type === "INSERT") {
-      if (orderId) { if (!String(rec.message).startsWith("🧾")) push("owners", "New note on an order", "o-order:" + orderId, "thread-" + orderId); }
+      if (String(rec.message).startsWith("📣DM")) { if (rec.customer_id) push(rec.customer_id, "", "msg:" + rec.id, "dm-" + rec.id); }   // the owner wrote to this member first
+      else if (orderId) { if (!String(rec.message).startsWith("🧾")) push("owners", "New note on an order", "o-order:" + orderId, "thread-" + orderId); }
       else push("owners", "New message 💬", "o-msg:" + rec.id, "msg-" + rec.id);
     }
     if (type === "UPDATE" && old && rec.customer_id) {

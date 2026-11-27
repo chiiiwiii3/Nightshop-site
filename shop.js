@@ -226,6 +226,21 @@ root.innerHTML = `
       <button type="button" class="ghost" id="help-replay">▶ Replay the tutorial</button>
     </div>
   </div>
+  <div class="sheet tour-sheet" id="member-sheet" hidden>
+    <div class="sheet-card tour-card" role="dialog" aria-modal="true" aria-labelledby="ms-name" style="--c:#e9b93a">
+      <button type="button" class="sheet-close" id="ms-close" aria-label="Close">×</button>
+      <div class="pf-avatar ms-avatar" id="ms-avatar"></div>
+      <h2 id="ms-name"></h2>
+      <p class="muted small" id="ms-sub"></p>
+      <p id="ms-balance" class="ms-balance"></p>
+      <h3 class="ms-h">RECENT ORDERS</h3>
+      <div id="ms-orders" class="pf-ledger"></div>
+      <h3 class="ms-h">CONVERSATION</h3>
+      <div id="ms-chat"></div>
+      <form id="ms-form" autocomplete="off"><textarea id="ms-text" rows="3" maxlength="1000" placeholder="Send a direct message to this member…" required></textarea><button type="submit" class="lights-btn">💬 SEND MESSAGE</button></form>
+      <p id="ms-status" class="small" aria-live="polite"></p>
+    </div>
+  </div>
   <div class="sheet" id="order-sheet" hidden>
     <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="order-title">
       <button type="button" class="sheet-close" id="order-close" aria-label="Close">×</button>
@@ -582,6 +597,7 @@ $("#order-options").addEventListener("click", event => {
    Everything about an order (delivery / meet-up details, extra directions, changes, the owner's replies) is kept as
    private messages tagged "[order:ID]". The chat stays open until the owner adds a "✅ DONE" line to the last reply. */
 const TAG = /\s*\[order:([\w-]+)\]\s*$/;
+const isDM = m => String(m?.message || "").startsWith("📣DM");     // a message the owner started: only the owner's text shows, no "You" bubble
 const DONE = "✅ DONE";
 function parseTagged(m) {
   const full = String(m?.message ?? "");
@@ -777,7 +793,7 @@ function renderProfile() {
   $$("#pf-msg-tabs [data-ptab]").forEach(btn => btn.classList.toggle("on", btn.dataset.ptab === pfTab));
   const shown = pfTab === "history" ? history : openConvos;
   const chatRows = [...shown].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-40);   // oldest first, like a chat
-  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `<div class="bubble me">${safe(m.message)}<small>${when(m.created_at)}</small></div>${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${safe(l)}</div>`).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
+  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : `<div class="bubble me">${safe(m.message)}<small>${when(m.created_at)}</small></div>`}${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${safe(l)}</div>`).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
   const live = pfTab !== "history" && openConvos.length > 0;                     // an open conversation can be continued right here
   $("#pf-msg-form").hidden = !live; $("#pf-to-bath").hidden = live; $("#pf-msg-note").hidden = live;
   const isPat0 = () => getPin()?.type === "pattern";
@@ -1028,7 +1044,7 @@ async function loadMessages() {
   myMessages = data || [];
   // order conversations live on the order; only plain messages show in the bathroom window
   const plain = myMessages.filter(m => !parseTagged(m) && !hiddenIds.has(String(m.id)) && !hasDone(m));   // a closed conversation disappears
-  box.innerHTML = plain.slice(0, 20).map(m => `<div class="row-card msg" data-msg-row="${safe(m.id)}"><div><b>You</b><small>${safe(m.message)}</small>${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div><button type="button" class="mini-del" data-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
+  box.innerHTML = plain.slice(0, 20).map(m => `<div class="row-card msg" data-msg-row="${safe(m.id)}"><div>${isDM(m) ? "" : `<b>You</b><small>${safe(m.message)}</small>`}${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div><button type="button" class="mini-del" data-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
   $("#clear-chat").hidden = !plain.length;
   myMessages.forEach(m => {
     if (hiddenIds.has(String(m.id))) return;
@@ -1249,11 +1265,11 @@ if (isOwner) {
   });
 
   /* ----- memo board + member list (owner only; members can never see each other) ----- */
-  let memoRows = [];
+  let memoRows = [], memberList = [], memberOwed = new Map(), openMemberId = null;
   async function loadMembersPane() {
     const [memos, people, ledger] = await Promise.all([
       supabase.from("memos").select("id,body,created_at").order("created_at", { ascending: false }).limit(30),
-      supabase.from("profiles").select("id,display_name,username,access_enabled,created_at").eq("is_owner", false).order("display_name"),
+      supabase.from("profiles").select("id,display_name,username,access_enabled,created_at,avatar").eq("is_owner", false).order("display_name"),
       supabase.from("ledger").select("customer_id,amount").limit(5000)
     ]);
     if (!memos.error) memoRows = memos.data || [];
@@ -1261,11 +1277,43 @@ if (isOwner) {
     if (people.error) { $("#mem-list").textContent = "Could not load members."; return; }
     const owed = new Map(); (ledger.data || []).forEach(r => owed.set(r.customer_id, (owed.get(r.customer_id) || 0) + Number(r.amount)));
     const list = people.data || [];
+    memberList = list; memberOwed = owed;
     $("#mem-count").textContent = list.length;
     $("#mem-list").innerHTML = list.map(p => { const due = Math.round((owed.get(p.id) || 0) * 100) / 100;
-      return `<div class="row-card member-row"><div><b>${safe(p.display_name || p.username || "Member")}</b><small>${safe(p.username ? "@" + p.username : "")} · joined ${safe(new Date(p.created_at).toLocaleDateString())}</small></div><div class="member-meta"><span class="status ${p.access_enabled ? "status-confirmed" : "status-denied"}">${p.access_enabled ? "Active" : "No access"}</span><small class="${due > 0 ? "owes" : ""}">${due > 0 ? money(due) + " owed" : due < 0 ? money(-due) + " credit" : "Settled"}</small></div></div>`; }).join("") || '<p class="muted small">No members yet.</p>';
+      return `<div class="row-card member-row" data-member="${safe(p.id)}" role="button" tabindex="0"><div><b>${safe(p.display_name || p.username || "Member")}</b><small>${safe(p.username ? "@" + p.username : "")} · joined ${safe(new Date(p.created_at).toLocaleDateString())}</small></div><div class="member-meta"><span class="status ${p.access_enabled ? "status-confirmed" : "status-denied"}">${p.access_enabled ? "Active" : "No access"}</span><small class="${due > 0 ? "owes" : ""}">${due > 0 ? money(due) + " owed" : due < 0 ? money(-due) + " credit" : "Settled"}</small></div></div>`; }).join("") || '<p class="muted small">No members yet.</p>';
   }
   paneHooks.members = loadMembersPane;
+
+  /* tap a member: their profile and a direct message box */
+  const memberSheet = $("#member-sheet");
+  function renderMemberSheet() {
+    const p = memberList.find(x => x.id === openMemberId); if (!p) return;
+    const due = Math.round((memberOwed.get(p.id) || 0) * 100) / 100;
+    const avatar = typeof p.avatar === "string" && p.avatar.startsWith("data:image/jpeg;base64,") ? `<img src="${p.avatar}" alt="">` : SILHOUETTE;
+    $("#ms-avatar").innerHTML = avatar;
+    $("#ms-name").textContent = p.display_name || p.username || "Member";
+    $("#ms-sub").textContent = [p.username ? "@" + p.username : "", p.created_at ? "joined " + new Date(p.created_at).toLocaleDateString() : "", p.access_enabled ? "" : "no access"].filter(Boolean).join(" · ");
+    $("#ms-balance").innerHTML = `<b class="${due > 0 ? "owes" : ""}">${due > 0 ? money(due) + " owed" : due < 0 ? money(-due) + " credit" : "Settled"}</b>`;
+    const orders = ownerOrders.filter(o => o.customer_id === p.id).slice(0, 5);
+    $("#ms-orders").innerHTML = orders.map(o => `<div class="bal-entry"><span>${when(o.created_at)}</span><span>${safe(o.item)} · ${safe(o.quantity)}</span><b>${money(o.total_amount)}</b></div>`).join("") || '<p class="muted small">No orders yet.</p>';
+    const rows = ownerPlain().filter(m => m.customer_id === p.id).sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-30);
+    const bubbles = rows.map(m => (isDM(m) ? "" : `<div class="bubble them">${safe(String(m.message))}<small>${when(m.created_at)}</small></div>`) + replyLines(m.reply).map(l => `<div class="bubble me"><b>You</b>${safe(l)}</div>`).join("")).join("");
+    patch($("#ms-chat"), bubbles ? `<div class="chat">${bubbles}</div>` : '<p class="muted small">No messages with this member yet.</p>');
+  }
+  function openMember(id) { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; const chat = $("#ms-chat .chat"); if (chat) chat.scrollTop = chat.scrollHeight; }
+  $("#mem-list").addEventListener("click", event => { const row = event.target.closest("[data-member]"); if (row) openMember(row.dataset.member); });
+  $("#mem-list").addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { const row = event.target.closest("[data-member]"); if (row) { event.preventDefault(); openMember(row.dataset.member); } } });
+  $("#ms-close").addEventListener("click", () => { memberSheet.hidden = true; });
+  $("#ms-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const text = $("#ms-text").value.trim(); if (!text || !openMemberId) return;
+    const btn = event.submitter; if (btn) btn.disabled = true;
+    const { error } = await supabase.from("messages").insert({ customer_id: openMemberId, message: "📣DM", reply: text.slice(0, 1000), replied_at: new Date().toISOString() });
+    if (btn) btn.disabled = false;
+    if (error) { console.error(error); $("#ms-status").textContent = "Could not send it. Try again."; return; }
+    $("#ms-text").value = ""; $("#ms-status").textContent = "Sent. They get an alert.";
+    await loadOwnerMessages(); renderMemberSheet(); const chat = $("#ms-chat .chat"); if (chat) chat.scrollTop = chat.scrollHeight;
+  });
   $("#memo-form").addEventListener("submit", async event => {
     event.preventDefault();
     const body = $("#memo-body").value.trim(); if (!body) return;
@@ -1486,7 +1534,7 @@ if (isOwner) {
       const name = safe(ownerNames.get(cid) || "Member"), latest = rows[rows.length - 1];
       const ids = rows.map(m => m.id ?? "").join(" "), idList = rows.map(m => m.id ?? "").join(",");
       const bubbles = rows.map(m => {
-        const out = [`<div class="bubble them">${safe(String(m.message).replace(TAG, ""))}<small>${when(m.created_at)}</small></div>`];
+        const out = isDM(m) ? [] : [`<div class="bubble them">${safe(String(m.message).replace(TAG, ""))}<small>${when(m.created_at)}</small></div>`];
         replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${safe(line)}</div>`));
         return out.join("");
       }).join("");
@@ -1781,6 +1829,10 @@ document.addEventListener("keydown", event => { if (event.key === "Escape") { cl
 }
 
 /* ---------- first load, then check for news every 15 seconds ---------- */
+const keepAlerts = () => window.nightshopPwa?.keepOn?.(supabase);
+keepAlerts();                                                  // alerts stay on once turned on: re-register quietly every time the app opens
+document.addEventListener("visibilitychange", () => { if (!document.hidden) keepAlerts(); });
+setInterval(keepAlerts, 30 * 60 * 1000);
 await Promise.all([refreshStatus(), loadOrders(), loadMessages(), loadOwnerOrders(), loadOwnerMessages(), loadHelp(), isOwner ? 0 : loadMemos()]);
 const poll = () => {
   if (document.hidden) return;

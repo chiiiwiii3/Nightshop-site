@@ -603,16 +603,32 @@ const photoOf = m => { const t = String(m?.message || ""); if (!t.startsWith("ðŸ
 const photoUrls = new Map();
 const bodyHtml = m => { const ph = photoOf(m); if (!ph) return safe(m.message); const url = photoUrls.get(ph.path); return `<img class="chat-photo" ${url ? `src="${url}" ` : ""}data-photo="${safe(ph.path)}" alt="Photo">${ph.caption ? `<span class="photo-cap">${safe(ph.caption)}</span>` : ""}`; };
 const previewText = m => photoOf(m) ? "ðŸ“· sent a photo" : String(m.message).slice(0, 50);
-let hydrating = false;
+let hydrating = false, hydrateAgain = false;
+async function photoSrc(path) {
+  if (photoUrls.has(path)) return photoUrls.get(path);
+  let url = "";
+  const signed = await supabase.storage.from("nightshop-photos").createSignedUrl(path, 3600);
+  if (signed.data?.signedUrl) url = signed.data.signedUrl;
+  else {
+    console.warn("photo sign:", signed.error && signed.error.message);
+    const dl = await supabase.storage.from("nightshop-photos").download(path);          // fallback: fetch the file itself
+    if (dl.data) url = URL.createObjectURL(dl.data); else console.warn("photo download:", dl.error && dl.error.message);
+  }
+  if (url) photoUrls.set(path, url);
+  return url;
+}
 async function hydratePhotos() {
-  if (hydrating) return; hydrating = true;
+  if (hydrating) { hydrateAgain = true; return; }
+  hydrating = true;
   try {
-    const imgs = [...document.querySelectorAll("img.chat-photo[data-photo]")].filter(i => !i.getAttribute("src"));
-    for (const img of imgs) {
-      const path = img.dataset.photo;
-      if (!photoUrls.has(path)) { const { data } = await supabase.storage.from("nightshop-photos").createSignedUrl(path, 3600); if (data?.signedUrl) photoUrls.set(path, data.signedUrl); }
-      if (photoUrls.has(path)) img.src = photoUrls.get(path);
-    }
+    do {
+      hydrateAgain = false;
+      for (const img of [...document.querySelectorAll("img.chat-photo[data-photo]")]) {
+        if (img.getAttribute("src")) continue;
+        const url = await photoSrc(img.dataset.photo);
+        if (img.isConnected && url) img.src = url; else if (!url) img.alt = "Photo could not load";
+      }
+    } while (hydrateAgain);
   } catch (e) { console.warn("photos:", e && e.message); }
   hydrating = false;
 }

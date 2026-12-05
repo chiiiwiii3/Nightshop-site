@@ -530,3 +530,12 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 .photo-lightbox{position:fixed;inset:0;z-index:300;display:grid;place-items:center;background:rgba(0,0,0,.92);cursor:zoom-out}
 .photo-lightbox img{max-width:96vw;max-height:92vh;border-radius:8px}
 .o-name[data-open-member]{cursor:pointer;text-decoration:underline dotted}
+
+/* member sheet: sits inside the green/gold frame; body scrolls, the reply box stays pinned at the bottom */
+#member-sheet .sheet-card.pf-card{display:flex;flex-direction:column;overflow:hidden;padding:44px 12px 12px;max-height:calc(100svh - 16px);height:calc(100svh - 16px);box-sizing:border-box}
+#member-sheet .ms-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 4px}
+#member-sheet .ms-body .chat{max-height:none;overflow:visible}
+#member-sheet .ms-foot{flex:0 0 auto;padding-top:8px;border-top:1px solid rgba(233,185,58,.45)}
+#member-sheet #ms-form textarea{margin:0 0 6px;rows:2;min-height:56px;max-height:110px;background:#02120a;color:#fff;border:1px solid #c8962a;border-radius:12px;padding:10px}
+#member-sheet #ms-form .lights-btn{width:100%;margin:0}
+#member-sheet #ms-status{margin:4px 0 0;min-height:1em}

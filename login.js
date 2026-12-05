@@ -1,6 +1,6 @@
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase-client.js";
 
-const SHOP_VERSION = "nightshop-hall-52";
+const SHOP_VERSION = "nightshop-hall-53";
 
 const form = document.querySelector("#login-form");
 const note = document.querySelector("#status-note");

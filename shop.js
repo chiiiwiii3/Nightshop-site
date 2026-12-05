@@ -226,9 +226,10 @@ root.innerHTML = `
       <button type="button" class="ghost" id="help-replay">▶ Replay the tutorial</button>
     </div>
   </div>
-  <div class="sheet tour-sheet" id="member-sheet" hidden>
-    <div class="sheet-card tour-card" role="dialog" aria-modal="true" aria-labelledby="ms-name" style="--c:#e9b93a">
+  <div class="sheet tour-sheet profile-sheet" id="member-sheet" hidden>
+    <div class="sheet-card pf-card tour-card" role="dialog" aria-modal="true" aria-labelledby="ms-name" style="--c:#e9b93a">
       <button type="button" class="sheet-close" id="ms-close" aria-label="Close">×</button>
+      <div class="ms-body">
       <div class="pf-avatar ms-avatar" id="ms-avatar"></div>
       <h2 id="ms-name"></h2>
       <p class="muted small" id="ms-sub"></p>
@@ -237,8 +238,11 @@ root.innerHTML = `
       <div id="ms-orders" class="pf-ledger"></div>
       <h3 class="ms-h">CONVERSATION</h3>
       <div id="ms-chat"></div>
+      </div>
+      <div class="ms-foot">
       <form id="ms-form" autocomplete="off"><textarea id="ms-text" rows="3" maxlength="1000" placeholder="Send a direct message to this member…" required></textarea><button type="submit" class="lights-btn">💬 SEND MESSAGE</button></form>
       <p id="ms-status" class="small" aria-live="polite"></p>
+      </div>
     </div>
   </div>
   <div class="sheet" id="order-sheet" hidden>
@@ -1371,7 +1375,7 @@ if (isOwner) {
     const bubbles = rows.map(m => (isDM(m) ? "" : `<div class="bubble them">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`) + replyLines(m.reply).map(l => `<div class="bubble me"><b>You</b>${safe(l)}</div>`).join("")).join("");
     patch($("#ms-chat"), bubbles ? `<div class="chat">${bubbles}</div>` : '<p class="muted small">No messages with this member yet.</p>');
   }
-  function openMember(id) { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; const chat = $("#ms-chat .chat"); if (chat) chat.scrollTop = chat.scrollHeight; }
+  function openMember(id) { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; const body = $("#member-sheet .ms-body"); if (body) body.scrollTop = body.scrollHeight; }
   $("#mem-list").addEventListener("click", event => { const row = event.target.closest("[data-member]"); if (row) openMember(row.dataset.member); });
   $("#mem-list").addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { const row = event.target.closest("[data-member]"); if (row) { event.preventDefault(); openMember(row.dataset.member); } } });
   document.addEventListener("click", async event => {            // names anywhere (orders, messages, balances) open the member profile + message box
@@ -1389,7 +1393,7 @@ if (isOwner) {
     if (btn) btn.disabled = false;
     if (error) { console.error(error); $("#ms-status").textContent = "Could not send it. Try again."; return; }
     $("#ms-text").value = ""; $("#ms-status").textContent = "Sent. They get an alert.";
-    await loadOwnerMessages(); renderMemberSheet(); const chat = $("#ms-chat .chat"); if (chat) chat.scrollTop = chat.scrollHeight;
+    await loadOwnerMessages(); renderMemberSheet(); const body = $("#member-sheet .ms-body"); if (body) body.scrollTop = body.scrollHeight;
   });
   $("#memo-form").addEventListener("submit", async event => {
     event.preventDefault();

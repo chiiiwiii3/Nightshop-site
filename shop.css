@@ -539,3 +539,4 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 #member-sheet #ms-form textarea{margin:0 0 6px;rows:2;min-height:56px;max-height:110px;background:#02120a;color:#fff;border:1px solid #c8962a;border-radius:12px;padding:10px}
 #member-sheet #ms-form .lights-btn{width:100%;margin:0}
 #member-sheet #ms-status{margin:4px 0 0;min-height:1em}
+#ms-tabs{margin:8px 0 4px}#ms-tabs button{flex:1}

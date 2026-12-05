@@ -254,6 +254,8 @@ root.innerHTML = `
       <h2 id="order-title"></h2>
       <p id="order-detail" class="muted"></p>
       <div id="order-options"></div>
+      <label for="order-msg">Message with your order (optional)</label>
+      <textarea id="order-msg" rows="2" maxlength="400" placeholder="Anything the owner should know…"></textarea>
       <p class="order-total">TOTAL <b id="order-total">$0.00</b></p>
       <button type="button" id="place-order" class="order-go">ORDER NOW</button>
       <p id="order-note" aria-live="polite" class="small"></p>
@@ -297,12 +299,12 @@ root.innerHTML = `
       <div class="bath-art" role="img" aria-label="The bathroom: black marble and gold, a stall door ajar and a shadowy figure in a hat watching from inside"></div>
       <div class="bath-chat">
       <h2 id="bath-title">THE BATHROOM</h2>
-      <p class="muted small">Someone is listening from the stall. Type a message and wait for the reply.</p>
-      <form id="message-form" class="msg-bar"><button type="button" class="photo-btn" data-photo-pick aria-label="Send a photo">📷</button><input id="member-message" name="message" maxlength="1000" placeholder="Tap to message…" autocomplete="off"><button type="submit" aria-label="Send message">➤</button></form>
+      <p class="muted small">Someone is watching from the stall. Messages and photos now go through your profile.</p>
       <input type="file" accept="image/*" id="photo-file" hidden>
-      <p id="message-note" aria-live="polite" class="small"></p>
+      <button type="button" class="pf-btn" id="bath-to-msgs">💬 Message me through your profile</button>
+      <form id="message-form" hidden><input id="member-message"><p id="message-note"></p></form>
       <button type="button" class="ghost" id="clear-chat" hidden>🗑 Delete my conversation with the shadow</button>
-      <div id="message-history" class="stack"></div>
+      <div id="message-history" class="stack" hidden></div>
       </div>
     </div>
   </div>
@@ -366,9 +368,9 @@ root.innerHTML = `
             <div class="pf-sub" id="pf-msg" hidden>
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
               <div id="pf-msg-list" class="stack"></div>
-              <form id="pf-msg-form" class="msg-bar" hidden><button type="button" class="photo-btn" data-photo-pick aria-label="Send a photo">📷</button><input id="pf-msg-input" name="message" maxlength="1000" placeholder="Reply to the shadow…" autocomplete="off"><button type="submit" aria-label="Send">➤</button></form>
-              <p class="pf-note" id="pf-msg-note">To start a new conversation, go see Shadowman in the bathroom.</p>
-              <button type="button" class="pf-btn" id="pf-to-bath">🚪 See Shadowman</button>
+              <form id="pf-msg-form" class="msg-bar" hidden><button type="button" class="photo-btn" data-photo-pick aria-label="Send a photo">📷</button><input id="pf-msg-input" name="message" maxlength="1000" placeholder="Message the owner…" autocomplete="off"><button type="submit" aria-label="Send">➤</button></form>
+              <p class="pf-note" id="pf-msg-note" hidden></p>
+              <button type="button" class="pf-btn" id="pf-to-bath" hidden>🚪 See Shadowman</button>
             </div>
           </section>
           <section class="pf-box pf-myorders">
@@ -703,17 +705,18 @@ $("#place-order").addEventListener("click", async () => {
   const order = computeOrder();
   if (selected.kind === "amount" && (!Number.isFinite(order.total) || order.total < 20 || order.total > 10000 || order.total % 5 !== 0)) { note.textContent = "Choose $20 or more in $5 steps."; return; }
   if (selected.kind === "shot" && (!Number.isInteger(order.quantity) || order.quantity < 1 || order.quantity > 99)) { note.textContent = "Choose 1–99 shots."; return; }
-  const color = COLORS[selected.color];
+  const color = COLORS[selected.color], orderMsg = $("#order-msg").value.trim().slice(0, 400);
   const go = $("#place-order"); go.disabled = true; note.textContent = "Sending…";
   const { error } = await supabase.from("orders").insert({ customer_id: user.id, item: order.item, quantity: order.quantity, total_amount: order.total });
   go.disabled = false;
   if (error) { console.error(error); note.textContent = "Could not send the order. Please try again."; return; }
+  $("#order-msg").value = "";
   closeOrder();
   await loadOrders();
   const placed = myOrders[0];                                   // newest first
   if (!placed) { toast("Order sent. You'll get a reply here as soon as the owner answers."); return; }
   // every order gets its own conversation, opened with a first line that carries the order id
-  const first = await supabase.from("messages").insert({ customer_id: user.id, message: "🧾 ORDER · " + placed.item + " × " + placed.quantity + " · " + money(placed.total_amount) + " [order:" + placed.id + "]" });
+  const first = await supabase.from("messages").insert({ customer_id: user.id, message: "🧾 ORDER · " + placed.item + " × " + placed.quantity + " · " + money(placed.total_amount) + (orderMsg ? "\n" + orderMsg : "") + " [order:" + placed.id + "]" });
   if (first.error) console.error(first.error);
   await loadMessages();
   openFulfil(placed, color);                                    // next step: delivery or meet up
@@ -860,7 +863,7 @@ function renderProfile() {
   const shown = pfTab === "history" ? history : openConvos;
   const chatRows = [...shown].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-40);   // oldest first, like a chat
   $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : `<div class="bubble me">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`}${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${safe(l)}</div>`).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
-  const live = pfTab !== "history" && openConvos.length > 0;                     // an open conversation can be continued right here
+  const live = pfTab !== "history";                     // an open conversation can be continued right here
   $("#pf-msg-form").hidden = !live; $("#pf-to-bath").hidden = live; $("#pf-msg-note").hidden = live;
   const isPat0 = () => getPin()?.type === "pattern";
   const hasPin = Boolean(getPin());
@@ -887,7 +890,7 @@ $("#pf-top")?.addEventListener("click", event => { const b = event.target.closes
 $("#profile-close").addEventListener("click", closeProfile);
 $("#pf-close2").addEventListener("click", closeProfile);
 profileSheet.addEventListener("click", event => { if (event.target.id === "profile-sheet") closeProfile(); });
-$("#pf-to-bath").addEventListener("click", () => { closeProfile(); bathSheet.hidden = false; });
+$("#bath-to-msgs").addEventListener("click", () => openBath());
 $("#pf-msg-tabs").addEventListener("click", event => { const btn = event.target.closest("[data-ptab]"); if (btn) { pfTab = btn.dataset.ptab; renderProfile(); } });
 paintAvatars();
 
@@ -1099,10 +1102,7 @@ async function loadOrders() {
 
 const seenReplies = new Map();
 let messagesLoaded = false;
-function openBath(messageId) {
-  bathSheet.hidden = false;
-  if (messageId != null) setTimeout(() => flash($('#message-history [data-msg-row="' + messageId + '"]')), 150);
-}
+function openBath() { bathSheet.hidden = true; openProfile(); setTimeout(() => { const box = $("#pf-msg"); if (box) { box.hidden = false; const l = $("#pf-msg-list"); if (l) l.scrollTop = l.scrollHeight; } }, 200); }
 async function loadMessages() {
   const { data, error } = await supabase.from("messages").select("*").eq("customer_id", user.id).order("created_at", { ascending: false }).limit(600);
   const box = $("#message-history");
@@ -1111,7 +1111,6 @@ async function loadMessages() {
   // order conversations live on the order; only plain messages show in the bathroom window
   const plain = myMessages.filter(m => !parseTagged(m) && !hiddenIds.has(String(m.id)) && !hasDone(m));   // a closed conversation disappears
   box.innerHTML = plain.slice(0, 20).map(m => `<div class="row-card msg" data-msg-row="${safe(m.id)}"><div>${isDM(m) ? "" : `<b>You</b><small>${bodyHtml(m)}</small>`}${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div><button type="button" class="mini-del" data-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
-  $("#clear-chat").hidden = !plain.length;
   myMessages.forEach(m => {
     if (hiddenIds.has(String(m.id))) return;
     const key = m.id ?? m.created_at, t = parseTagged(m), lines = replyLines(m.reply).join("\n"), done = hasDone(m);
@@ -1140,7 +1139,7 @@ $("#pf-msg-form").addEventListener("submit", async event => {
   const list = $("#pf-msg-list"); list.scrollTop = list.scrollHeight;
 });
 let photoFrom = "bath";
-document.addEventListener("click", event => { const b = event.target.closest("[data-photo-pick]"); if (!b) return; photoFrom = b.closest("#pf-msg-form") ? "profile" : "bath"; $("#photo-file").value = ""; $("#photo-file").click(); });
+document.addEventListener("click", event => { const b = event.target.closest("[data-photo-pick]"); if (!b) return; photoFrom = "profile"; $("#photo-file").value = ""; $("#photo-file").click(); });
 $("#photo-file").addEventListener("change", async event => {
   const file = event.target.files?.[0]; if (!file) return;
   const input = photoFrom === "profile" ? $("#pf-msg-input") : $("#member-message"), note = $("#message-note");

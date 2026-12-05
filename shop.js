@@ -1252,6 +1252,7 @@ if (isOwner) {
       const label = due > 0 ? money(due) + " owed" : due < 0 ? money(-due) + " credit" : "Settled";
       const entries = balRows.filter(r => r.customer_id === m.id);
       const detail = open ? `<div class="bal-detail">
+        <button type="button" class="ghost" data-open-member="${safe(m.id)}">👤 Profile &amp; message</button>
         <form class="bal-form" data-member="${safe(m.id)}" autocomplete="off">
           <input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="99999" placeholder="Amount $" required>
           <input name="note" maxlength="200" placeholder="What for? (optional)">
@@ -1357,6 +1358,12 @@ if (isOwner) {
   function openMember(id) { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; const chat = $("#ms-chat .chat"); if (chat) chat.scrollTop = chat.scrollHeight; }
   $("#mem-list").addEventListener("click", event => { const row = event.target.closest("[data-member]"); if (row) openMember(row.dataset.member); });
   $("#mem-list").addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { const row = event.target.closest("[data-member]"); if (row) { event.preventDefault(); openMember(row.dataset.member); } } });
+  document.addEventListener("click", async event => {            // names anywhere (orders, messages, balances) open the member profile + message box
+    const el = event.target.closest("[data-open-member]"); if (!el) return;
+    event.stopPropagation();
+    if (!memberList.some(x => x.id === el.dataset.openMember)) await loadMembersPane();
+    if (memberList.some(x => x.id === el.dataset.openMember)) openMember(el.dataset.openMember); else toast("That member could not be found.", "alert");
+  });
   $("#ms-close").addEventListener("click", () => { memberSheet.hidden = true; });
   $("#ms-form").addEventListener("submit", async event => {
     event.preventDefault();
@@ -1446,7 +1453,7 @@ if (isOwner) {
         ? `<div class="thread-box"><span class="fulfil-tag">CONVERSATION</span><div class="chat">${ownerBubbles(thread, name)}</div>${done ? '<div class="bubble sys">✅ Done</div>' : `<form class="msg-bar small-bar" data-msg="${safe(target.id ?? "")}" data-append="1"><input data-draft="r:${safe(target.id ?? "")}" name="reply" maxlength="500" placeholder="Reply to ${safe(name)}…" autocomplete="off" required><button type="submit" aria-label="Send reply">➤</button></form>`}</div>`
         : '<small class="pending-note">No conversation yet (older order)</small>';
       const pill = done ? '<span class="status status-done">Done ✅</span>' : `<span class="status status-${cls(o.status)}">${statusLabel(o.status)}</span>`;
-      return `<div class="row-card order-card ${!done && cls(o.status) === "pending" ? "is-new" : ""} ${done ? "is-done" : ""}" data-order-card="${safe(o.id)}"><div><span class="o-name">${safe(name)}</span><b>${safe(o.item)}</b><small>${safe(o.quantity)} · ${money(o.total_amount)} · ${when(o.created_at)}</small></div>${pill}<div class="decide">${done ? `<button type="button" class="d-wait" data-reopen="${safe(o.id)}">↩ Reopen</button>` : `<button type="button" class="d-confirm" data-order="${safe(o.id)}" data-status="confirmed">Confirm</button><button type="button" class="d-deny" data-order="${safe(o.id)}" data-status="denied" ${cls(o.status) === "denied" ? "disabled" : ""}>Deny</button><button type="button" class="d-wait" data-order="${safe(o.id)}" data-status="waitlisted">Waitlist</button><button type="button" class="d-done" data-done="${safe(o.id)}">Done</button>`}</div>${cls(o.status) === "denied" ? "" : `<button type="button" class="bal-add ${ownerCharged.has(o.id) ? "on" : ""}" data-charge="${safe(o.id)}">${ownerCharged.has(o.id) ? "✓ On their balance · tap to remove" : "💵 Add to balance · " + money(o.total_amount)}</button>`}${chat}</div>`;
+      return `<div class="row-card order-card ${!done && cls(o.status) === "pending" ? "is-new" : ""} ${done ? "is-done" : ""}" data-order-card="${safe(o.id)}"><div><span class="o-name" data-open-member="${safe(o.customer_id)}" role="button" tabindex="0">${safe(name)} 👤</span><b>${safe(o.item)}</b><small>${safe(o.quantity)} · ${money(o.total_amount)} · ${when(o.created_at)}</small></div>${pill}<div class="decide">${done ? `<button type="button" class="d-wait" data-reopen="${safe(o.id)}">↩ Reopen</button>` : `<button type="button" class="d-confirm" data-order="${safe(o.id)}" data-status="confirmed">Confirm</button><button type="button" class="d-deny" data-order="${safe(o.id)}" data-status="denied" ${cls(o.status) === "denied" ? "disabled" : ""}>Deny</button><button type="button" class="d-wait" data-order="${safe(o.id)}" data-status="waitlisted">Waitlist</button><button type="button" class="d-done" data-done="${safe(o.id)}">Done</button>`}</div>${cls(o.status) === "denied" ? "" : `<button type="button" class="bal-add ${ownerCharged.has(o.id) ? "on" : ""}" data-charge="${safe(o.id)}">${ownerCharged.has(o.id) ? "✓ On their balance · tap to remove" : "💵 Add to balance · " + money(o.total_amount)}</button>`}${chat}</div>`;
     }).join("") || (ownerTab === "history" ? "No past orders yet." : "No open orders."));
   }
   const orderCard = id => $('#owner-orders [data-order-card="' + id + '"]');
@@ -1592,7 +1599,7 @@ if (isOwner) {
         replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${safe(line)}</div>`));
         return out.join("");
       }).join("");
-      const head = `<span class="o-name">${name}</span><div class="chat">${bubbles}</div>`;
+      const head = `<span class="o-name" data-open-member="${safe(cid)}" role="button" tabindex="0">${name} 👤</span><div class="chat">${bubbles}</div>`;
       if (msgTab === "history") return { at: latest.created_at, html: `<div class="row-card msg is-done" data-msg="${safe(latest.id ?? "")}" data-msg-ids="${safe(ids)}"><div>${head}</div><div class="decide"><button type="button" class="d-wait" data-msg-reopen="${safe(idList)}">↩ Reopen</button></div></div>` };
       const answered = rows.some(m => replyLines(m.reply).length);
       return { at: latest.created_at, html: `<form class="row-card msg reply-form" data-msg="${safe(latest.id ?? "")}" data-msg-ids="${safe(ids)}" data-append="1"><div>${head}<div class="msg-bar small-bar"><input data-draft="m:${safe(cid)}" name="reply" maxlength="1000" placeholder="${answered ? "Send another reply…" : "Reply as the shadow…"}" autocomplete="off" required><button type="submit" aria-label="Send reply">➤</button></div><div class="decide"><button type="button" class="d-done" data-msg-done="${safe(idList)}">✅ Done · move to history</button></div></div></form>` };

@@ -292,7 +292,8 @@ root.innerHTML = `
       <div class="bath-chat">
       <h2 id="bath-title">THE BATHROOM</h2>
       <p class="muted small">Someone is listening from the stall. Type a message and wait for the reply.</p>
-      <form id="message-form" class="msg-bar"><input id="member-message" name="message" maxlength="1000" placeholder="Tap to message…" autocomplete="off" required><button type="submit" aria-label="Send message">➤</button></form>
+      <form id="message-form" class="msg-bar"><button type="button" class="photo-btn" data-photo-pick aria-label="Send a photo">📷</button><input id="member-message" name="message" maxlength="1000" placeholder="Tap to message…" autocomplete="off"><button type="submit" aria-label="Send message">➤</button></form>
+      <input type="file" accept="image/*" id="photo-file" hidden>
       <p id="message-note" aria-live="polite" class="small"></p>
       <button type="button" class="ghost" id="clear-chat" hidden>🗑 Delete my conversation with the shadow</button>
       <div id="message-history" class="stack"></div>
@@ -359,7 +360,7 @@ root.innerHTML = `
             <div class="pf-sub" id="pf-msg" hidden>
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
               <div id="pf-msg-list" class="stack"></div>
-              <form id="pf-msg-form" class="msg-bar" hidden><input id="pf-msg-input" name="message" maxlength="1000" placeholder="Reply to the shadow…" autocomplete="off" required><button type="submit" aria-label="Send">➤</button></form>
+              <form id="pf-msg-form" class="msg-bar" hidden><button type="button" class="photo-btn" data-photo-pick aria-label="Send a photo">📷</button><input id="pf-msg-input" name="message" maxlength="1000" placeholder="Reply to the shadow…" autocomplete="off"><button type="submit" aria-label="Send">➤</button></form>
               <p class="pf-note" id="pf-msg-note">To start a new conversation, go see Shadowman in the bathroom.</p>
               <button type="button" class="pf-btn" id="pf-to-bath">🚪 See Shadowman</button>
             </div>
@@ -597,6 +598,49 @@ $("#order-options").addEventListener("click", event => {
    Everything about an order (delivery / meet-up details, extra directions, changes, the owner's replies) is kept as
    private messages tagged "[order:ID]". The chat stays open until the owner adds a "✅ DONE" line to the last reply. */
 const TAG = /\s*\[order:([\w-]+)\]\s*$/;
+/* photos: a member can send pictures to the owner only. Stored privately; message = "📷|path|caption" */
+const photoOf = m => { const t = String(m?.message || ""); if (!t.startsWith("📷|")) return null; const [, path = "", ...cap] = t.split("|"); return { path, caption: cap.join("|") }; };
+const photoUrls = new Map();
+const bodyHtml = m => { const ph = photoOf(m); if (!ph) return safe(m.message); const url = photoUrls.get(ph.path); return `<img class="chat-photo" ${url ? `src="${url}" ` : ""}data-photo="${safe(ph.path)}" alt="Photo">${ph.caption ? `<span class="photo-cap">${safe(ph.caption)}</span>` : ""}`; };
+const previewText = m => photoOf(m) ? "📷 sent a photo" : String(m.message).slice(0, 50);
+let hydrating = false;
+async function hydratePhotos() {
+  if (hydrating) return; hydrating = true;
+  try {
+    const imgs = [...document.querySelectorAll("img.chat-photo[data-photo]")].filter(i => !i.getAttribute("src"));
+    for (const img of imgs) {
+      const path = img.dataset.photo;
+      if (!photoUrls.has(path)) { const { data } = await supabase.storage.from("nightshop-photos").createSignedUrl(path, 3600); if (data?.signedUrl) photoUrls.set(path, data.signedUrl); }
+      if (photoUrls.has(path)) img.src = photoUrls.get(path);
+    }
+  } catch (e) { console.warn("photos:", e && e.message); }
+  hydrating = false;
+}
+new MutationObserver(() => { clearTimeout(hydratePhotos.t); hydratePhotos.t = setTimeout(hydratePhotos, 120); }).observe(document.body, { childList: true, subtree: true });
+document.addEventListener("click", event => {
+  const img = event.target.closest("img.chat-photo"); if (!img || !img.src) return;
+  const box = document.createElement("div"); box.className = "photo-lightbox"; box.innerHTML = `<img src="${img.src}" alt="Photo">`;
+  box.addEventListener("click", () => box.remove()); document.body.append(box);
+});
+async function shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("That picture can't be read.")); i.src = url; });
+    const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.82));
+    if (!blob) throw new Error("That picture can't be sent.");
+    return blob;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function sendPhoto(file, caption) {
+  const blob = await shrinkPhoto(file), path = `${user.id}/${Date.now()}.jpg`;
+  const up = await supabase.storage.from("nightshop-photos").upload(path, blob, { contentType: "image/jpeg" });
+  if (up.error) throw new Error("The photo could not be uploaded.");
+  const { error } = await supabase.from("messages").insert({ customer_id: user.id, message: "📷|" + path + (caption ? "|" + caption.replace(/\|/g, "/").slice(0, 300) : "") });
+  if (error) { try { await supabase.storage.from("nightshop-photos").remove([path]); } catch { /* ignore */ } throw new Error("The photo could not be sent."); }
+}
 const isDM = m => String(m?.message || "").startsWith("📣DM");     // a message the owner started: only the owner's text shows, no "You" bubble
 const DONE = "✅ DONE";
 function parseTagged(m) {
@@ -793,7 +837,7 @@ function renderProfile() {
   $$("#pf-msg-tabs [data-ptab]").forEach(btn => btn.classList.toggle("on", btn.dataset.ptab === pfTab));
   const shown = pfTab === "history" ? history : openConvos;
   const chatRows = [...shown].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-40);   // oldest first, like a chat
-  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : `<div class="bubble me">${safe(m.message)}<small>${when(m.created_at)}</small></div>`}${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${safe(l)}</div>`).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
+  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : `<div class="bubble me">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`}${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${safe(l)}</div>`).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
   const live = pfTab !== "history" && openConvos.length > 0;                     // an open conversation can be continued right here
   $("#pf-msg-form").hidden = !live; $("#pf-to-bath").hidden = live; $("#pf-msg-note").hidden = live;
   const isPat0 = () => getPin()?.type === "pattern";
@@ -1044,7 +1088,7 @@ async function loadMessages() {
   myMessages = data || [];
   // order conversations live on the order; only plain messages show in the bathroom window
   const plain = myMessages.filter(m => !parseTagged(m) && !hiddenIds.has(String(m.id)) && !hasDone(m));   // a closed conversation disappears
-  box.innerHTML = plain.slice(0, 20).map(m => `<div class="row-card msg" data-msg-row="${safe(m.id)}"><div>${isDM(m) ? "" : `<b>You</b><small>${safe(m.message)}</small>`}${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div><button type="button" class="mini-del" data-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
+  box.innerHTML = plain.slice(0, 20).map(m => `<div class="row-card msg" data-msg-row="${safe(m.id)}"><div>${isDM(m) ? "" : `<b>You</b><small>${bodyHtml(m)}</small>`}${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div><button type="button" class="mini-del" data-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
   $("#clear-chat").hidden = !plain.length;
   myMessages.forEach(m => {
     if (hiddenIds.has(String(m.id))) return;
@@ -1073,6 +1117,15 @@ $("#pf-msg-form").addEventListener("submit", async event => {
   input.value = ""; await loadMessages(); renderProfile();
   const list = $("#pf-msg-list"); list.scrollTop = list.scrollHeight;
 });
+let photoFrom = "bath";
+document.addEventListener("click", event => { const b = event.target.closest("[data-photo-pick]"); if (!b) return; photoFrom = b.closest("#pf-msg-form") ? "profile" : "bath"; $("#photo-file").value = ""; $("#photo-file").click(); });
+$("#photo-file").addEventListener("change", async event => {
+  const file = event.target.files?.[0]; if (!file) return;
+  const input = photoFrom === "profile" ? $("#pf-msg-input") : $("#member-message"), note = $("#message-note");
+  if (photoFrom === "profile") toast("Sending the photo…"); else note.textContent = "Sending the photo…";
+  try { await sendPhoto(file, input.value.trim()); input.value = ""; if (photoFrom === "profile") toast("Photo sent."); else note.textContent = "Photo sent privately."; await loadMessages(); renderProfile(); }
+  catch (e) { if (photoFrom === "profile") toast(e.message, "alert"); else note.textContent = e.message; }
+});
 $("#message-form").addEventListener("submit", async event => {
   event.preventDefault();
   const input = $("#member-message"), note = $("#message-note"), message = input.value.trim();
@@ -1090,6 +1143,7 @@ async function deleteMessages(list) {
   let removed = 0;
   const { data, error } = await supabase.from("messages").delete().in("id", ids).eq("customer_id", user.id).select("id");
   if (!error) removed = (data || []).length;
+  if (removed) { const paths = list.map(photoOf).filter(Boolean).map(p => p.path); if (paths.length) { try { await supabase.storage.from("nightshop-photos").remove(paths); } catch { /* ignore */ } } }
   if (removed < ids.length) rememberHidden(ids);            // database refused: at least take it out of this person's view
   toast(removed >= ids.length ? "Deleted." : "Removed from your view.");
   await loadMessages();
@@ -1297,7 +1351,7 @@ if (isOwner) {
     const orders = ownerOrders.filter(o => o.customer_id === p.id).slice(0, 5);
     $("#ms-orders").innerHTML = orders.map(o => `<div class="bal-entry"><span>${when(o.created_at)}</span><span>${safe(o.item)} · ${safe(o.quantity)}</span><b>${money(o.total_amount)}</b></div>`).join("") || '<p class="muted small">No orders yet.</p>';
     const rows = ownerPlain().filter(m => m.customer_id === p.id).sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-30);
-    const bubbles = rows.map(m => (isDM(m) ? "" : `<div class="bubble them">${safe(String(m.message))}<small>${when(m.created_at)}</small></div>`) + replyLines(m.reply).map(l => `<div class="bubble me"><b>You</b>${safe(l)}</div>`).join("")).join("");
+    const bubbles = rows.map(m => (isDM(m) ? "" : `<div class="bubble them">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`) + replyLines(m.reply).map(l => `<div class="bubble me"><b>You</b>${safe(l)}</div>`).join("")).join("");
     patch($("#ms-chat"), bubbles ? `<div class="chat">${bubbles}</div>` : '<p class="muted small">No messages with this member yet.</p>');
   }
   function openMember(id) { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; const chat = $("#ms-chat .chat"); if (chat) chat.scrollTop = chat.scrollHeight; }
@@ -1517,7 +1571,7 @@ if (isOwner) {
       const t = parseTagged(m), name = ownerNames.get(m.customer_id) || "Member";
       if (t && t.kind === "order") return;                      // the order alert already covers this one
       if (t) toast(name + " · " + kindLabel(t.kind) + (t.body ? ": " + t.body.slice(0, 50) : ""), "alert", () => ownerShow.order(t.orderId));
-      else toast("New message from " + name + ": " + String(m.message).slice(0, 50), "alert", () => ownerShow.message(m.id));
+      else toast("New message from " + name + ": " + previewText(m), "alert", () => ownerShow.message(m.id));
     });
     ownerMessagesLoaded = true;
     renderOwnerOrders();
@@ -1534,7 +1588,7 @@ if (isOwner) {
       const name = safe(ownerNames.get(cid) || "Member"), latest = rows[rows.length - 1];
       const ids = rows.map(m => m.id ?? "").join(" "), idList = rows.map(m => m.id ?? "").join(",");
       const bubbles = rows.map(m => {
-        const out = isDM(m) ? [] : [`<div class="bubble them">${safe(String(m.message).replace(TAG, ""))}<small>${when(m.created_at)}</small></div>`];
+        const out = isDM(m) ? [] : [`<div class="bubble them">${photoOf(m) ? bodyHtml(m) : safe(String(m.message).replace(TAG, ""))}<small>${when(m.created_at)}</small></div>`];
         replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${safe(line)}</div>`));
         return out.join("");
       }).join("");

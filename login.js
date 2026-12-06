@@ -1,6 +1,7 @@
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase-client.js";
+import { claimDevice } from "./device.js";
 
-const SHOP_VERSION = "nightshop-hall-55";
+const SHOP_VERSION = "nightshop-hall-56";
 
 const form = document.querySelector("#login-form");
 const note = document.querySelector("#status-note");
@@ -69,7 +70,7 @@ joinForm?.addEventListener("submit", async event => {
 });
 
 // signed out for being idle: say so once, in the hallway
-try { const why = sessionStorage.getItem("ns-idle"); if (why) { sessionStorage.removeItem("ns-idle"); if (note) note.textContent = why === "left" ? "You left the app, so you were signed out. Sign in again. (App Lock in your profile lets you skip this.)" : "You were signed out after 12 hours of inactivity. Sign in again."; } } catch { /* storage blocked */ }
+try { const why = sessionStorage.getItem("ns-idle"); if (why) { sessionStorage.removeItem("ns-idle"); if (note) note.textContent = why === "other" ? "You were signed out because this account was signed in on another phone." : why === "left" ? "You left the app, so you were signed out. Sign in again. (App Lock in your profile lets you skip this.)" : "You were signed out after 12 hours of inactivity. Sign in again."; } } catch { /* storage blocked */ }
 
 // Red sign = closed. Members can still sign in (profile + bathroom only); ordering is switched off inside.
 const artworkEl = document.querySelector("#exterior-artwork"), backdropEl = document.querySelector("#exterior-backdrop");
@@ -154,6 +155,7 @@ form?.addEventListener("submit", async (event) => {
       stage = "saving your login session";
       const { error } = await supabase.auth.setSession(result.session);
       if (error) throw error;
+      await claimDevice(result.session?.user?.id || (await supabase.auth.getUser()).data.user?.id);   // this phone is now the only one signed in
       strikeNote.textContent = "Strikes: 0 / 3";
       note.textContent = "Access granted. Opening the shop...";
       stage = "opening the shop";

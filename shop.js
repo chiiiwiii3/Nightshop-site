@@ -1,8 +1,19 @@
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase-client.js";
+import { checkDevice } from "./device.js";
 
 const root = document.querySelector("#shop-app");
 const { data: { user } } = await supabase.auth.getUser();
 if (!user || !root) throw new Error("Member session unavailable");
+async function kickedOut() {                                       // another phone signed in: this one is signed out
+  try { sessionStorage.setItem("ns-idle", "other"); } catch { /* ignore */ }
+  try { await supabase.auth.signOut(); } catch { /* ignore */ }
+  location.reload();
+}
+if (await checkDevice(user.id) === "other") { await kickedOut(); throw new Error("This account is signed in on another phone."); }
+const deviceWatch = async () => { if (!document.hidden && await checkDevice(user.id) === "other") kickedOut(); };
+setInterval(deviceWatch, 20000);
+document.addEventListener("visibilitychange", deviceWatch);
+window.addEventListener("focus", deviceWatch);
 
 const { data: profile, error: profileError } = await supabase.from("profiles")
   .select("display_name,is_owner,access_enabled,avatar,created_at").eq("id", user.id).single();
@@ -105,14 +116,13 @@ const STOCK = [
 const ownerOrdersMarkup = isOwner ? `
     ${tabsMarkup("owner-tabs", "Active", "History", "💵 Balances")}
     <h3 id="owner-orders-title">INCOMING ORDERS</h3>
+    <div id="owner-hist-tools" class="ms-tools" hidden><button type="button" class="ghost" data-oh="old">🗑 Delete older than 30 days</button><button type="button" class="ghost" data-oh="all">🗑 Clear all history</button></div>
     <div id="owner-orders" class="stack">Loading…</div>
     <div id="owner-balances" hidden></div>` : "";
 const ownerMessagesMarkup = isOwner ? `
     ${tabsMarkup("msg-tabs", "Open", "History")}
     <h3 id="owner-messages-title">CUSTOMER MESSAGES</h3>
-    <div id="owner-messages" class="stack">Loading…</div>
-    <h3 id="owner-help-title" hidden>HELP REQUESTS · FROM OUTSIDE</h3>
-    <div id="owner-help" class="stack" hidden></div>` : "";
+    <div id="owner-messages" class="stack">Loading…</div>` : "";
 const ownerControlsMarkup = isOwner ? `
     <h3>SHOP LIGHTS</h3>
     <button id="toggle-shop" class="lights-btn" type="button">💡 LIGHTS</button>
@@ -150,8 +160,10 @@ const ownerControlsMarkup = isOwner ? `
     <input id="painting-upload" type="file" accept="image/jpeg,image/png,image/webp">
     <div class="app-row"><button type="button" class="ghost" id="painting-reset">Put the gator back</button></div>
     <p id="painting-status" aria-live="polite"></p>` : "";
-const ownerTabsMarkup = isOwner ? '<div class="tabs pf-top" id="pf-top"><button type="button" data-pane="me" class="on">👤 Profile</button><button type="button" data-pane="orders">🧾 Orders</button><button type="button" data-pane="messages" id="msg-pane-btn">💬 Messages</button><button type="button" data-pane="members">👥 Members</button><button type="button" data-pane="controls">⚙ Controls</button></div>' : "";
+const ownerTabsMarkup = isOwner ? '<div class="tabs pf-top" id="pf-top"><button type="button" data-pane="me" class="on">👤 Profile</button><button type="button" data-pane="orders">🧾 Orders</button><button type="button" data-pane="members" id="msg-pane-btn">👥 Members</button><button type="button" data-pane="controls">⚙ Controls</button></div>' : "";
 const ownerMembersMarkup = isOwner ? `
+    <h3 id="owner-help-title" hidden>HELP REQUESTS · FROM OUTSIDE</h3>
+    <div id="owner-help" class="stack" hidden></div>
     <h3>MEMO BOARD</h3>
     <p class="muted small">Post a notice that shows on every member's profile, like holiday hours.</p>
     <form id="memo-form" autocomplete="off"><textarea name="body" id="memo-body" maxlength="600" rows="3" placeholder="Write a notice for all members…" required></textarea><button type="submit" class="lights-btn">📌 POST TO ALL MEMBERS</button></form>
@@ -239,7 +251,7 @@ root.innerHTML = `
         <h3 class="ms-h">RECENT ORDERS</h3>
         <div id="ms-orders" class="pf-ledger"></div>
       </div>
-      <div id="ms-pane-msgs" hidden><div id="ms-chat"></div></div>
+      <div id="ms-pane-msgs" hidden><div class="ms-tools"><button type="button" class="ghost" data-ms-act="done">✅ Close open messages</button><button type="button" class="ghost" data-ms-act="old">🗑 Delete older than 30 days</button><button type="button" class="ghost" data-ms-act="all">🗑 Clear all messages</button></div><div id="ms-chat"></div></div>
       </div>
       <div class="ms-foot" hidden>
       <form id="ms-form" autocomplete="off"><textarea id="ms-text" rows="3" maxlength="1000" placeholder="Send a direct message to this member…" required></textarea><button type="submit" class="lights-btn">💬 SEND MESSAGE</button></form>
@@ -1382,6 +1394,28 @@ if (isOwner) {
     $("#ms-pane-profile").hidden = tab !== "profile"; $("#ms-pane-msgs").hidden = tab !== "msgs"; $("#member-sheet .ms-foot").hidden = tab !== "msgs";
     const body = $("#member-sheet .ms-body"); if (body) body.scrollTop = tab === "msgs" ? body.scrollHeight : 0;
   }
+  async function openMemberById(id, tab) {
+    if (!memberList.some(x => x.id === id)) await loadMembersPane();
+    if (memberList.some(x => x.id === id)) openMember(id, tab); else toast("That member could not be found.", "alert");
+  }
+  async function deleteMemberMessages(rows, label) {
+    if (!rows.length) { toast("Nothing to delete."); return; }
+    if (!await ask(label + " (" + rows.length + " message" + (rows.length === 1 ? "" : "s") + "). This can't be undone.", "DELETE")) return;
+    const ids = rows.map(m => m.id).filter(id => id != null);
+    const { data, error } = await supabase.from("messages").delete().in("id", ids).select("id");
+    if (error) { console.error(error); toast("Could not delete them.", "alert"); return; }
+    const paths = rows.map(photoOf).filter(Boolean).map(p => p.path);
+    if (paths.length) { try { await supabase.storage.from("nightshop-photos").remove(paths); } catch { /* ignore */ } }
+    toast("Deleted " + (data || []).length + ".");
+    await loadOwnerMessages(); renderMemberSheet();
+  }
+  $("#ms-pane-msgs").addEventListener("click", event => {
+    const b = event.target.closest("[data-ms-act]"); if (!b || !openMemberId) return;
+    const mine = ownerPlain().filter(m => m.customer_id === openMemberId);
+    if (b.dataset.msAct === "done") { const open = mine.filter(m => !hasDone(m)); if (!open.length) toast("Nothing open."); else setMessageDone(open.map(m => m.id).join(","), true).then(renderMemberSheet); }
+    else if (b.dataset.msAct === "old") deleteMemberMessages(mine.filter(m => Date.now() - new Date(m.created_at) > 30 * 864e5), "Delete messages older than 30 days");
+    else deleteMemberMessages(mine, "Clear every message with this member");
+  });
   $("#ms-tabs").addEventListener("click", event => { const b = event.target.closest("[data-mstab]"); if (b) setMsTab(b.dataset.mstab); });
   function openMember(id, tab = "profile") { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; setMsTab(tab); }
   $("#mem-list").addEventListener("click", event => { const row = event.target.closest("[data-member]"); if (row) openMember(row.dataset.member); });
@@ -1389,8 +1423,7 @@ if (isOwner) {
   document.addEventListener("click", async event => {            // names anywhere (orders, messages, balances) open the member profile + message box
     const el = event.target.closest("[data-open-member]"); if (!el) return;
     event.stopPropagation();
-    if (!memberList.some(x => x.id === el.dataset.openMember)) await loadMembersPane();
-    if (memberList.some(x => x.id === el.dataset.openMember)) openMember(el.dataset.openMember, el.dataset.openTab || "profile"); else toast("That member could not be found.", "alert");
+    openMemberById(el.dataset.openMember, el.dataset.openTab || "profile");
   });
   $("#ms-close").addEventListener("click", () => { memberSheet.hidden = true; });
   $("#ms-form").addEventListener("submit", async event => {
@@ -1454,9 +1487,11 @@ if (isOwner) {
     $$("#owner-tabs [data-tab]").forEach(btn => btn.classList.toggle("on", btn.dataset.tab === tab));
     const onBalances = tab === "balances";
     ["#owner-orders-title", "#owner-orders"].forEach(sel => { $(sel).hidden = onBalances; });
+    if (onBalances) $("#owner-hist-tools").hidden = true;
     $("#owner-balances").hidden = !onBalances;
     if (onBalances) { loadBalances(); return; }
     $("#owner-orders-title").textContent = tab === "history" ? "PAST ORDERS" : "INCOMING ORDERS";
+    $("#owner-hist-tools").hidden = tab !== "history";
     renderOwnerOrders();
   }
   function setMsgTab(tab) {
@@ -1467,6 +1502,22 @@ if (isOwner) {
   }
   $("#msg-tabs").addEventListener("click", event => { const btn = event.target.closest("[data-tab]"); if (btn) setMsgTab(btn.dataset.tab); });
   $("#owner-tabs").addEventListener("click", event => { const btn = event.target.closest("[data-tab]"); if (btn) setOwnerTab(btn.dataset.tab); });
+
+  $("#owner-hist-tools").addEventListener("click", async event => {
+    const b = event.target.closest("[data-oh]"); if (!b) return;
+    let rows = ownerRows().filter(r => r.finished);
+    if (b.dataset.oh === "old") rows = rows.filter(r => Date.now() - new Date(r.o.created_at) > 30 * 864e5);
+    if (!rows.length) { toast("Nothing to delete."); return; }
+    if (!await ask((b.dataset.oh === "old" ? "Delete past orders older than 30 days" : "Clear all past orders") + " (" + rows.length + ") and their chats? Members' balances are NOT changed. This can't be undone.", "DELETE")) return;
+    const oids = rows.map(r => r.o.id), mids = rows.flatMap(r => r.thread.map(m => m.id)).filter(id => id != null);
+    const photos = rows.flatMap(r => r.thread).map(photoOf).filter(Boolean).map(p => p.path);
+    if (mids.length) { const m = await supabase.from("messages").delete().in("id", mids); if (m.error) { console.error(m.error); toast("Could not delete the chats.", "alert"); return; } }
+    const o = await supabase.from("orders").delete().in("id", oids).select("id");
+    if (o.error) { console.error(o.error); toast("Could not delete the orders.", "alert"); return; }
+    if (photos.length) { try { await supabase.storage.from("nightshop-photos").remove(photos); } catch { /* ignore */ } }
+    toast("Deleted " + (o.data || []).length + " past orders.");
+    await loadOwnerOrders?.(); await loadOwnerMessages();
+  });
 
   function renderOwnerOrders() {
     const all = ownerRows();
@@ -1642,10 +1693,9 @@ if (isOwner) {
     setTimeout(() => flash(orderCard(id)), 100);
   };
   ownerShow.message = id => {
-    openProfile("messages");
     const m = ownerMsgs.find(x => String(x.id) === String(id));
-    setMsgTab(m && hasDone(m) ? "history" : "active");
-    setTimeout(() => flash($('#owner-messages [data-msg-ids~="' + id + '"]')), 100);
+    openProfile("members");
+    if (m && m.customer_id) openMemberById(m.customer_id, "msgs");
   };
   async function sendOwnerReply(event) {
     event.preventDefault();

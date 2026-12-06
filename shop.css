@@ -540,3 +540,4 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 #member-sheet #ms-form .lights-btn{width:100%;margin:0}
 #member-sheet #ms-status{margin:4px 0 0;min-height:1em}
 #ms-tabs{margin:8px 0 4px}#ms-tabs button{flex:1}
+.ms-tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.ms-tools .ghost{flex:1 1 auto;width:auto;margin:0;padding:8px 10px;font-size:12px}

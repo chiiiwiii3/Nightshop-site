@@ -11,6 +11,14 @@ async function kickedOut() {                                       // another ph
 }
 if (await checkDevice(user.id) === "other") { await kickedOut(); throw new Error("This account is signed in on another phone."); }
 const deviceWatch = async () => { if (!document.hidden && await checkDevice(user.id) === "other") kickedOut(); };
+async function clearAlerts() {                                    // you're looking at the app: take the old alerts (and the icon count) off the phone
+  try { const reg = await navigator.serviceWorker?.getRegistration(); const list = reg?.getNotifications ? await reg.getNotifications() : []; list.forEach(n => n.close()); } catch { /* ignore */ }
+  try { navigator.clearAppBadge?.(); } catch { /* ignore */ }
+}
+clearAlerts();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) clearAlerts(); });
+window.addEventListener("focus", clearAlerts);
+setInterval(() => { if (!document.hidden) clearAlerts(); }, 5000);
 setInterval(deviceWatch, 20000);
 document.addEventListener("visibilitychange", deviceWatch);
 window.addEventListener("focus", deviceWatch);

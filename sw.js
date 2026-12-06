@@ -1,5 +1,5 @@
 /* Lu’s Lounge service worker: makes the app installable, loads fast, and shows lock-screen alerts. */
-const CACHE = "nightshop-shell-67";
+const CACHE = "nightshop-shell-68";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
@@ -29,14 +29,19 @@ self.addEventListener("push", event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { body: event.data && event.data.text() }; }
   const title = data.title || "Lu’s Lounge";
-  event.waitUntil(self.registration.showNotification(title, {
+  event.waitUntil((async () => {
+    // if the app is open on screen the in-app alert is enough: don't leave a notification behind to count on the icon
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (wins.some(c => c.visibilityState === "visible")) return;
+    await self.registration.showNotification(title, {
     body: data.body || "You have a new alert.",
     icon: "icons/icon-192.png",
     badge: "icons/badge-72.png",
     tag: data.tag || "nightshop",
     renotify: true,
     data: { go: data.go || "" }
-  }));
+    });
+  })());
 });
 
 self.addEventListener("notificationclick", event => {

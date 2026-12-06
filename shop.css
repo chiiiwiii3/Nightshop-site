@@ -541,3 +541,4 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 #member-sheet #ms-status{margin:4px 0 0;min-height:1em}
 #ms-tabs{margin:8px 0 4px}#ms-tabs button{flex:1}
 .ms-tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.ms-tools .ghost{flex:1 1 auto;width:auto;margin:0;padding:8px 10px;font-size:12px}
+.name-bubble{display:inline-block;min-width:20px;height:20px;line-height:20px;margin-left:8px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:#ff3358;color:#fff;font:700 12px/20px Arial,sans-serif;text-align:center;vertical-align:middle;box-shadow:0 0 8px #ff3358}.name-bubble[hidden]{display:none}

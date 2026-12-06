@@ -1367,8 +1367,9 @@ if (isOwner) {
     const list = people.data || [];
     memberList = list; memberOwed = owed;
     $("#mem-count").textContent = list.length;
+    setTimeout(updateMemberBadges, 0);
     $("#mem-list").innerHTML = list.map(p => { const due = Math.round((owed.get(p.id) || 0) * 100) / 100;
-      return `<div class="row-card member-row" data-member="${safe(p.id)}" role="button" tabindex="0"><div><b>${safe(p.display_name || p.username || "Member")}</b><small>${safe(p.username ? "@" + p.username : "")} · joined ${safe(new Date(p.created_at).toLocaleDateString())}</small></div><div class="member-meta"><span class="status ${p.access_enabled ? "status-confirmed" : "status-denied"}">${p.access_enabled ? "Active" : "No access"}</span><small class="${due > 0 ? "owes" : ""}">${due > 0 ? money(due) + " owed" : due < 0 ? money(-due) + " credit" : "Settled"}</small></div></div>`; }).join("") || '<p class="muted small">No members yet.</p>';
+      return `<div class="row-card member-row" data-member="${safe(p.id)}" role="button" tabindex="0"><div><b>${safe(p.display_name || p.username || "Member")}<span class="name-bubble" data-bc="${safe(p.id)}" hidden></span></b><small>${safe(p.username ? "@" + p.username : "")} · joined ${safe(new Date(p.created_at).toLocaleDateString())}</small></div><div class="member-meta"><span class="status ${p.access_enabled ? "status-confirmed" : "status-denied"}">${p.access_enabled ? "Active" : "No access"}</span><small class="${due > 0 ? "owes" : ""}">${due > 0 ? money(due) + " owed" : due < 0 ? money(-due) + " credit" : "Settled"}</small></div></div>`; }).join("") || '<p class="muted small">No members yet.</p>';
   }
   paneHooks.members = loadMembersPane;
 
@@ -1471,7 +1472,13 @@ if (isOwner) {
   const ownerRows = () => ownerOrders.map(o => { const thread = threadFor(o.id, ownerMsgs, o.customer_id); return { o, thread, done: isDone(o, thread), finished: isFinished(o, thread) }; });
   // order chats show on their order card; show a message on its own only if no matching order is loaded
   const ownerPlain = () => ownerMsgs.filter(m => { const t = parseTagged(m); return !t || !ownerOrders.some(o => String(o.id) === t.orderId && o.customer_id === m.customer_id); });
+  function updateMemberBadges() {                                  // red bubble on a member's name when they have a message you haven't answered
+    const waiting = new Map();
+    ownerPlain().forEach(m => { if (m.customer_id && !isDM(m) && !m.reply && !hasDone(m)) waiting.set(m.customer_id, (waiting.get(m.customer_id) || 0) + 1); });
+    $$("[data-bc]").forEach(el => { const n = waiting.get(el.dataset.bc) || 0; el.textContent = n > 9 ? "9+" : String(n); el.hidden = !n; });
+  }
   function refreshOwnerCounts() {
+    updateMemberBadges();
     const rows = ownerRows(), plain = ownerPlain();
     $("#owner-tabs-count-active").textContent = rows.filter(r => !r.finished).length;
     $("#owner-tabs-count-history").textContent = rows.filter(r => r.finished).length;

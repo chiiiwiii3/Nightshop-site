@@ -254,7 +254,7 @@ root.innerHTML = `
       <div id="ms-pane-msgs" hidden><div class="ms-tools"><button type="button" class="ghost" data-ms-act="done">✅ Close open messages</button><button type="button" class="ghost" data-ms-act="old">🗑 Delete older than 30 days</button><button type="button" class="ghost" data-ms-act="all">🗑 Clear all messages</button></div><div id="ms-chat"></div></div>
       </div>
       <div class="ms-foot" hidden>
-      <form id="ms-form" autocomplete="off"><textarea id="ms-text" rows="3" maxlength="1000" placeholder="Send a direct message to this member…" required></textarea><button type="submit" class="lights-btn">💬 SEND MESSAGE</button></form>
+      <form id="ms-form" autocomplete="off"><input type="file" accept="image/*" id="ms-file" hidden><textarea id="ms-text" rows="3" maxlength="1000" placeholder="Send a direct message to this member…" required></textarea><div class="ms-send"><button type="button" class="photo-btn" id="ms-photo" aria-label="Send a picture or GIF">📷</button><button type="submit" class="lights-btn">💬 SEND MESSAGE</button></div></form>
       <p id="ms-status" class="small" aria-live="polite"></p>
       </div>
     </div>
@@ -381,6 +381,7 @@ root.innerHTML = `
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
               <div id="pf-msg-list" class="stack"></div>
               <form id="pf-msg-form" class="msg-bar" hidden><button type="button" class="photo-btn" data-photo-pick aria-label="Send a photo">📷</button><input id="pf-msg-input" name="message" maxlength="1000" placeholder="Message the owner…" autocomplete="off"><button type="submit" aria-label="Send">➤</button></form>
+              <button type="button" class="ghost" id="pf-clear" hidden>🗑 Clear history</button>
               <p class="pf-note" id="pf-msg-note" hidden></p>
               <button type="button" class="pf-btn" id="pf-to-bath" hidden>🚪 See Shadowman</button>
             </div>
@@ -622,6 +623,7 @@ const TAG = /\s*\[order:([\w-]+)\]\s*$/;
 const photoOf = m => { const t = String(m?.message || ""); if (!t.startsWith("📷|")) return null; const [, path = "", ...cap] = t.split("|"); return { path, caption: cap.join("|") }; };
 const photoUrls = new Map();
 const bodyHtml = m => { const ph = photoOf(m); if (!ph) return safe(m.message); const url = photoUrls.get(ph.path); return `<img class="chat-photo" ${url ? `src="${url}" ` : ""}data-photo="${safe(ph.path)}" alt="Photo">${ph.caption ? `<span class="photo-cap">${safe(ph.caption)}</span>` : ""}`; };
+const lineHtml = l => { const ph = photoOf({ message: l }); return ph ? bodyHtml({ message: l }) : safe(l); };
 const previewText = m => photoOf(m) ? "📷 sent a photo" : String(m.message).slice(0, 50);
 let hydrating = false, hydrateAgain = false;
 async function photoSrc(path) {
@@ -670,12 +672,19 @@ async function shrinkPhoto(file) {
     return blob;
   } finally { URL.revokeObjectURL(url); }
 }
+async function uploadPicture(file, folder) {                      // pictures are shrunk; GIFs go up untouched so they keep moving
+  const gif = file.type === "image/gif";
+  if (gif && file.size > 5 * 1024 * 1024) throw new Error("That GIF is over 5 MB.");
+  const blob = gif ? file : await shrinkPhoto(file), path = `${folder}/${Date.now()}.${gif ? "gif" : "jpg"}`;
+  const up = await supabase.storage.from("nightshop-photos").upload(path, blob, { contentType: gif ? "image/gif" : "image/jpeg" });
+  if (up.error) throw new Error("The picture could not be uploaded.");
+  return path;
+}
+const cleanCaption = c => String(c || "").replace(/\|/g, "/").replace(/\n/g, " ").slice(0, 300);
 async function sendPhoto(file, caption) {
-  const blob = await shrinkPhoto(file), path = `${user.id}/${Date.now()}.jpg`;
-  const up = await supabase.storage.from("nightshop-photos").upload(path, blob, { contentType: "image/jpeg" });
-  if (up.error) throw new Error("The photo could not be uploaded.");
-  const { error } = await supabase.from("messages").insert({ customer_id: user.id, message: "📷|" + path + (caption ? "|" + caption.replace(/\|/g, "/").slice(0, 300) : "") });
-  if (error) { try { await supabase.storage.from("nightshop-photos").remove([path]); } catch { /* ignore */ } throw new Error("The photo could not be sent."); }
+  const path = await uploadPicture(file, user.id);
+  const { error } = await supabase.from("messages").insert({ customer_id: user.id, message: "📷|" + path + (caption ? "|" + cleanCaption(caption) : "") });
+  if (error) { try { await supabase.storage.from("nightshop-photos").remove([path]); } catch { /* ignore */ } throw new Error("The picture could not be sent."); }
 }
 const isDM = m => String(m?.message || "").startsWith("📣DM");     // a message the owner started: only the owner's text shows, no "You" bubble
 const DONE = "✅ DONE";
@@ -794,7 +803,7 @@ function renderThread() {
       const mine = t.kind === "delivery" ? "📦 Delivery" + (t.body ? "\n" + t.body : "") : t.kind === "meetup" ? "🤝 Meet up requested" + (t.body ? "\n" + t.body : "") : t.body;
       bubbles.push(`<div class="bubble me">${safe(mine)}<small>${when(m.created_at)}</small></div>`);
     }
-    replyLines(m.reply).forEach(line => bubbles.push(`<div class="bubble them"><b>🕴️ Shadow</b>${safe(line)}</div>`));
+    replyLines(m.reply).forEach(line => bubbles.push(`<div class="bubble them"><b>🕴️ Shadow</b>${lineHtml(line)}</div>`));
   });
   if (done) bubbles.push('<div class="bubble sys">✅ Order complete</div>');
   const log = $("#thread-log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40, keep = log.scrollTop;
@@ -874,8 +883,9 @@ function renderProfile() {
   $$("#pf-msg-tabs [data-ptab]").forEach(btn => btn.classList.toggle("on", btn.dataset.ptab === pfTab));
   const shown = pfTab === "history" ? history : openConvos;
   const chatRows = [...shown].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-40);   // oldest first, like a chat
-  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : `<div class="bubble me">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`}${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${safe(l)}</div>`).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
+  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : `<div class="bubble me">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`}${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${lineHtml(l)}</div>`).join("")}<button type="button" class="bub-del" data-pf-del="${safe(m.id)}" aria-label="Delete this message">🗑</button>`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
   const live = pfTab !== "history";                     // an open conversation can be continued right here
+  pfChatRows = chatRows; $("#pf-clear").hidden = pfTab !== "history" || !chatRows.length;
   $("#pf-msg-form").hidden = !live; $("#pf-to-bath").hidden = live; $("#pf-msg-note").hidden = live;
   const isPat0 = () => getPin()?.type === "pattern";
   const hasPin = Boolean(getPin());
@@ -890,7 +900,7 @@ function setPfPane(name) {
   $$("#pf-top [data-pane]").forEach(b => b.classList.toggle("on", b.dataset.pane === name));
 }
 function openProfile(pane = "me") {
-  Promise.all([loadOrders(), loadMessages(), loadLedger()]).finally(() => { renderProfile(); markMemosSeen(); });
+  Promise.all([loadOrders(), loadMessages(), loadLedger()]).finally(() => { renderProfile(); markMemosSeen(); markMyRead(); });
   renderProfile();
   Object.values(SUBS).forEach(sel => { $(sel).hidden = true; });
   if (!isOwner) $("#pf-msg").hidden = false;               // the conversations are open as soon as the profile opens
@@ -903,6 +913,14 @@ $("#profile-close").addEventListener("click", closeProfile);
 $("#pf-close2").addEventListener("click", closeProfile);
 profileSheet.addEventListener("click", event => { if (event.target.id === "profile-sheet") closeProfile(); });
 $("#bath-to-msgs").addEventListener("click", () => openBath());
+$("#pf-msg-list").addEventListener("click", async event => {
+  const b = event.target.closest("[data-pf-del]"); if (!b) return;
+  const m = myMessages.find(x => String(x.id) === b.dataset.pfDel);
+  if (m && await ask("Delete this message?", "DELETE")) { await deleteMessages([m]); renderProfile(); }
+});
+$("#pf-clear").addEventListener("click", async () => {
+  if (pfChatRows.length && await ask("Clear all " + pfChatRows.length + " past conversation" + (pfChatRows.length === 1 ? "" : "s") + "? This can't be undone.", "CLEAR")) { await deleteMessages(pfChatRows); renderProfile(); }
+});
 $("#pf-msg-tabs").addEventListener("click", event => { const btn = event.target.closest("[data-ptab]"); if (btn) { pfTab = btn.dataset.ptab; renderProfile(); } });
 paintAvatars();
 
@@ -1115,11 +1133,26 @@ async function loadOrders() {
 const seenReplies = new Map();
 let messagesLoaded = false;
 function openBath() { bathSheet.hidden = true; openProfile(); setTimeout(() => { const box = $("#pf-msg"); if (box) { box.hidden = false; const l = $("#pf-msg-list"); if (l) l.scrollTop = l.scrollHeight; } }, 200); }
+let pfChatRows = [];
+function updateMsgDot() {                                          // a reply you have not looked at yet
+  if (isOwner) return false;
+  const unread = myMessages.some(m => replyLines(m.reply).length && !hiddenIds.has(String(m.id)) && (!m.member_read_at || (m.replied_at && new Date(m.replied_at) > new Date(m.member_read_at))));
+  $$("#open-profile, .spot-profile").forEach(el => el.classList.toggle("has-msg", unread));
+  return unread;
+}
+async function markMyRead() {
+  if (isOwner || !updateMsgDot()) return;
+  const stamp = new Date().toISOString();
+  myMessages.forEach(m => { m.member_read_at = stamp; });
+  updateMsgDot();
+  const { error } = await supabase.rpc("member_mark_read"); if (error) console.error(error);
+}
 async function loadMessages() {
   const { data, error } = await supabase.from("messages").select("*").eq("customer_id", user.id).order("created_at", { ascending: false }).limit(600);
   const box = $("#message-history");
   if (error) { box.textContent = "Could not load messages."; return; }
   myMessages = data || [];
+  updateMsgDot();
   // order conversations live on the order; only plain messages show in the bathroom window
   const plain = myMessages.filter(m => !parseTagged(m) && !hiddenIds.has(String(m.id)) && !hasDone(m));   // a closed conversation disappears
   box.innerHTML = plain.slice(0, 20).map(m => `<div class="row-card msg" data-msg-row="${safe(m.id)}"><div>${isDM(m) ? "" : `<b>You</b><small>${bodyHtml(m)}</small>`}${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div><button type="button" class="mini-del" data-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
@@ -1386,14 +1419,23 @@ if (isOwner) {
     const orders = ownerOrders.filter(o => o.customer_id === p.id).slice(0, 5);
     $("#ms-orders").innerHTML = orders.map(o => `<div class="bal-entry"><span>${when(o.created_at)}</span><span>${safe(o.item)} · ${safe(o.quantity)}</span><b>${money(o.total_amount)}</b></div>`).join("") || '<p class="muted small">No orders yet.</p>';
     const rows = ownerPlain().filter(m => m.customer_id === p.id).sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-30);
-    const bubbles = rows.map(m => (isDM(m) ? "" : `<div class="bubble them">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`) + replyLines(m.reply).map(l => `<div class="bubble me"><b>You</b>${safe(l)}</div>`).join("")).join("");
+    const bubbles = rows.map(m => '<div class="msg-grp">' + (isDM(m) ? "" : `<div class="bubble them">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`) + replyLines(m.reply).map(l => `<div class="bubble me"><b>You</b>${lineHtml(l)}</div>`).join("") + (replyLines(m.reply).length && m.member_read_at && m.replied_at && new Date(m.member_read_at) >= new Date(m.replied_at) ? '<small class="seen">✓ Seen</small>' : "") + `<button type="button" class="bub-del" data-ms-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
     $("#ms-msg-count").textContent = rows.length;
     patch($("#ms-chat"), bubbles ? `<div class="chat">${bubbles}</div>` : '<p class="muted small">No messages with this member yet.</p>');
   }
+  async function markMemberRead(cid) {                           // you opened the chat: those messages are read
+    if (!cid || !ownerMsgs.some(m => m.customer_id === cid && !isDM(m) && !m.owner_read_at)) return;
+    const stamp = new Date().toISOString();
+    ownerMsgs.forEach(m => { if (m.customer_id === cid && !m.owner_read_at) m.owner_read_at = stamp; });
+    refreshOwnerCounts();
+    const { error } = await supabase.rpc("owner_mark_read", { p_customer: cid }); if (error) console.error(error);
+  }
+  const msChatOpen = () => !memberSheet.hidden && !$("#ms-pane-msgs").hidden && openMemberId;
   function setMsTab(tab) {
     $$("#ms-tabs [data-mstab]").forEach(b => b.classList.toggle("on", b.dataset.mstab === tab));
     $("#ms-pane-profile").hidden = tab !== "profile"; $("#ms-pane-msgs").hidden = tab !== "msgs"; $("#member-sheet .ms-foot").hidden = tab !== "msgs";
     const body = $("#member-sheet .ms-body"); if (body) body.scrollTop = tab === "msgs" ? body.scrollHeight : 0;
+    if (tab === "msgs") markMemberRead(openMemberId);
   }
   async function openMemberById(id, tab) {
     if (!memberList.some(x => x.id === id)) await loadMembersPane();
@@ -1411,6 +1453,8 @@ if (isOwner) {
     await loadOwnerMessages(); renderMemberSheet();
   }
   $("#ms-pane-msgs").addEventListener("click", event => {
+    const del = event.target.closest("[data-ms-del]");
+    if (del) { const row = ownerMsgs.find(m => String(m.id) === del.dataset.msDel); if (row) deleteMemberMessages([row], "Delete this message"); return; }
     const b = event.target.closest("[data-ms-act]"); if (!b || !openMemberId) return;
     const mine = ownerPlain().filter(m => m.customer_id === openMemberId);
     if (b.dataset.msAct === "done") { const open = mine.filter(m => !hasDone(m)); if (!open.length) toast("Nothing open."); else setMessageDone(open.map(m => m.id).join(","), true).then(renderMemberSheet); }
@@ -1427,11 +1471,23 @@ if (isOwner) {
     openMemberById(el.dataset.openMember, el.dataset.openTab || "profile");
   });
   $("#ms-close").addEventListener("click", () => { memberSheet.hidden = true; });
+  $("#ms-photo").addEventListener("click", () => { $("#ms-file").value = ""; $("#ms-file").click(); });
+  $("#ms-file").addEventListener("change", async event => {
+    const file = event.target.files?.[0]; if (!file || !openMemberId) return;
+    $("#ms-status").textContent = "Sending the picture…";
+    try {
+      const path = await uploadPicture(file, openMemberId), cap = $("#ms-text").value.trim();
+      const { error } = await supabase.from("messages").insert({ customer_id: openMemberId, message: "📣DM", reply: "📷|" + path + (cap ? "|" + cleanCaption(cap) : ""), replied_at: new Date().toISOString(), owner_read_at: new Date().toISOString() });
+      if (error) { try { await supabase.storage.from("nightshop-photos").remove([path]); } catch { /* ignore */ } throw new Error("The picture could not be sent."); }
+      $("#ms-text").value = ""; $("#ms-status").textContent = "Sent. They get an alert.";
+      await loadOwnerMessages(); renderMemberSheet(); const body = $("#member-sheet .ms-body"); if (body) body.scrollTop = body.scrollHeight;
+    } catch (e) { $("#ms-status").textContent = e.message; }
+  });
   $("#ms-form").addEventListener("submit", async event => {
     event.preventDefault();
     const text = $("#ms-text").value.trim(); if (!text || !openMemberId) return;
     const btn = event.submitter; if (btn) btn.disabled = true;
-    const { error } = await supabase.from("messages").insert({ customer_id: openMemberId, message: "📣DM", reply: text.slice(0, 1000), replied_at: new Date().toISOString() });
+    const { error } = await supabase.from("messages").insert({ customer_id: openMemberId, message: "📣DM", reply: text.slice(0, 1000), replied_at: new Date().toISOString(), owner_read_at: new Date().toISOString() });
     if (btn) btn.disabled = false;
     if (error) { console.error(error); $("#ms-status").textContent = "Could not send it. Try again."; return; }
     $("#ms-text").value = ""; $("#ms-status").textContent = "Sent. They get an alert.";
@@ -1463,7 +1519,7 @@ if (isOwner) {
     const t = parseTagged(m), out = [];
     const theirs = t.kind === "delivery" ? "📦 Delivery" + (t.body ? "\n" + t.body : "") : t.kind === "meetup" ? "🤝 Meet up requested" + (t.body ? "\n" + t.body : "") : t.kind === "note" ? t.body : "";
     if (theirs) out.push(`<div class="bubble them">${safe(theirs)}<small>${safe(name)} · ${when(m.created_at)}</small></div>`);
-    replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${safe(line)}</div>`));
+    replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${lineHtml(line)}</div>`));
     return out.join("");
   }).join("");
 
@@ -1474,7 +1530,7 @@ if (isOwner) {
   const ownerPlain = () => ownerMsgs.filter(m => { const t = parseTagged(m); return !t || !ownerOrders.some(o => String(o.id) === t.orderId && o.customer_id === m.customer_id); });
   function updateMemberBadges() {                                  // red bubble on a member's name when they have a message you haven't answered
     const waiting = new Map();
-    ownerPlain().forEach(m => { if (m.customer_id && !isDM(m) && !m.reply && !hasDone(m)) waiting.set(m.customer_id, (waiting.get(m.customer_id) || 0) + 1); });
+    ownerPlain().forEach(m => { if (m.customer_id && !isDM(m) && !m.owner_read_at) waiting.set(m.customer_id, (waiting.get(m.customer_id) || 0) + 1); });
     $$("[data-bc]").forEach(el => { const n = waiting.get(el.dataset.bc) || 0; el.textContent = n > 9 ? "9+" : String(n); el.hidden = !n; });
   }
   function refreshOwnerCounts() {
@@ -1485,9 +1541,10 @@ if (isOwner) {
     const convos = list => new Set(list.map(m => m.customer_id)).size;           // one conversation per member
     $("#msg-tabs-count-active").textContent = convos(plain.filter(m => !hasDone(m))) + helpRows.length;
     $("#msg-tabs-count-history").textContent = convos(plain.filter(hasDone));
-    const fresh = plain.some(m => !hasDone(m) && !m.reply) || helpRows.length > 0;     // a message nobody has answered yet
+    const fresh = plain.some(m => !isDM(m) && !m.owner_read_at) || helpRows.length > 0;     // a message you have not opened yet
     const mb = $("#msg-pane-btn"); if (mb) mb.classList.toggle("has-new", fresh);
     ownerFreshMsgs = fresh;
+    $$("#open-profile, .spot-profile").forEach(el => el.classList.toggle("has-new", fresh));
   }
   function setOwnerTab(tab) {
     ownerTab = tab;
@@ -1654,6 +1711,7 @@ if (isOwner) {
     refreshOwnerCounts();
     if (helpRows.length || ownerFreshMsgs) $$("#open-profile, .spot-profile").forEach(el => el.classList.add("has-new"));
     ownerMsgs = all.filter(m => !isHelpRow(m));
+    if (msChatOpen()) { const stamp = new Date().toISOString(); ownerMsgs.forEach(m => { if (m.customer_id === openMemberId && !m.owner_read_at) m.owner_read_at = stamp; }); supabase.rpc("owner_mark_read", { p_customer: openMemberId }); }
     await learnNames(ownerMsgs.map(m => m.customer_id));
     renderOwnerMessages();
     ownerMsgs.forEach(m => {
@@ -1682,7 +1740,7 @@ if (isOwner) {
       const ids = rows.map(m => m.id ?? "").join(" "), idList = rows.map(m => m.id ?? "").join(",");
       const bubbles = rows.map(m => {
         const out = isDM(m) ? [] : [`<div class="bubble them">${photoOf(m) ? bodyHtml(m) : safe(String(m.message).replace(TAG, ""))}<small>${when(m.created_at)}</small></div>`];
-        replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${safe(line)}</div>`));
+        replyLines(m.reply).forEach(line => out.push(`<div class="bubble me"><b>You</b>${lineHtml(line)}</div>`));
         return out.join("");
       }).join("");
       const head = `<span class="o-name" data-open-member="${safe(cid)}" data-open-tab="msgs" role="button" tabindex="0">${name} 👤</span><div class="chat">${bubbles}</div>`;

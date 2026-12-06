@@ -542,3 +542,11 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 #ms-tabs{margin:8px 0 4px}#ms-tabs button{flex:1}
 .ms-tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.ms-tools .ghost{flex:1 1 auto;width:auto;margin:0;padding:8px 10px;font-size:12px}
 .name-bubble{display:inline-block;min-width:20px;height:20px;line-height:20px;margin-left:8px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:#ff3358;color:#fff;font:700 12px/20px Arial,sans-serif;text-align:center;vertical-align:middle;box-shadow:0 0 8px #ff3358}.name-bubble[hidden]{display:none}
+.avatar-btn.has-msg:after,.spot-profile.has-msg:before{content:"";position:absolute;top:-2px;right:-2px;width:14px;height:14px;border-radius:50%;background:#ff3358;border:2px solid #fff;box-shadow:0 0 8px #ff3358}
+.nsx .spot-profile.has-msg:before{top:6%;right:6%}
+.msg-grp{display:flex;flex-direction:column;gap:6px;margin:0 0 8px}
+.bub-del{align-self:flex-end;width:auto;min-width:0;padding:2px 8px;margin:0;font-size:12px;line-height:1.4;border-radius:10px;background:transparent;border:1px solid rgba(255,255,255,.25);color:#bbb;box-shadow:none}
+.chat>.bub-del{margin-bottom:8px}
+.seen{align-self:flex-end;color:#7dffb0;font-size:11px}
+.ms-send{display:flex;gap:8px;align-items:center}.ms-send .lights-btn{flex:1}.ms-send .photo-btn{flex:0 0 46px;width:46px;height:46px;padding:0;border-radius:50%;font-size:20px;background:rgba(246,199,68,.16);border:1px solid rgba(246,199,68,.6);box-shadow:none}
+#pf-clear{width:100%;margin-top:8px}

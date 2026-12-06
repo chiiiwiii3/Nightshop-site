@@ -947,10 +947,10 @@ const setPfReply = q => { pfReplyTo = q || ""; $("#pf-chip").hidden = !pfReplyTo
 $("#pf-chip button").addEventListener("click", () => setPfReply(""));
 enableSwipe($("#pf-msg-list"), async b => {
   const m = myMessages.find(x => String(x.id) === b.dataset.mid);
-  if (m && await ask("Delete this message" + (replyLines(m.reply).length && !isDM(m) ? " and the reply attached to it" : "") + "?", "DELETE")) { await deleteMessages([m]); renderProfile(); }
+  if (m && await ask("Delete this message" + (replyLines(m.reply).length && !isDM(m) ? " and the reply attached to it" : "") + " from your side?", "DELETE")) { await deleteMessages([m]); renderProfile(); }
 }, b => setPfReply(b.dataset.q));
 $("#pf-clear").addEventListener("click", async () => {
-  if (pfChatRows.length && await ask("Clear all " + pfChatRows.length + " past conversation" + (pfChatRows.length === 1 ? "" : "s") + "? This can't be undone.", "CLEAR")) { await deleteMessages(pfChatRows); renderProfile(); }
+  if (pfChatRows.length && await ask("Clear all " + pfChatRows.length + " past conversation" + (pfChatRows.length === 1 ? "" : "s") + " from your side? This can't be undone.", "CLEAR")) { await deleteMessages(pfChatRows); renderProfile(); }
 });
 $("#pf-msg-tabs").addEventListener("click", event => { const btn = event.target.closest("[data-ptab]"); if (btn) { pfTab = btn.dataset.ptab; renderProfile(); } });
 paintAvatars();
@@ -1182,7 +1182,7 @@ async function loadMessages() {
   const { data, error } = await supabase.from("messages").select("*").eq("customer_id", user.id).order("created_at", { ascending: false }).limit(600);
   const box = $("#message-history");
   if (error) { box.textContent = "Could not load messages."; return; }
-  myMessages = data || [];
+  myMessages = (data || []).filter(m => !m.member_hidden);
   updateMsgDot();
   // order conversations live on the order; only plain messages show in the bathroom window
   const plain = myMessages.filter(m => !parseTagged(m) && !hiddenIds.has(String(m.id)) && !hasDone(m));   // a closed conversation disappears
@@ -1238,12 +1238,10 @@ $("#message-form").addEventListener("submit", async event => {
 async function deleteMessages(list) {
   const ids = list.map(m => m.id).filter(id => id != null);
   if (!ids.length) return;
-  let removed = 0;
-  const { data, error } = await supabase.from("messages").delete().in("id", ids).eq("customer_id", user.id).select("id");
-  if (!error) removed = (data || []).length;
-  if (removed) { const paths = list.map(photoOf).filter(Boolean).map(p => p.path); if (paths.length) { try { await supabase.storage.from("nightshop-photos").remove(paths); } catch { /* ignore */ } } }
-  if (removed < ids.length) rememberHidden(ids);            // database refused: at least take it out of this person's view
-  toast(removed >= ids.length ? "Deleted." : "Removed from your view.");
+  // deleting on a member's side only hides it for them; the owner keeps the message (and any picture)
+  const { error } = await supabase.rpc("member_hide_messages", { p_ids: ids });
+  if (error) { console.error(error); rememberHidden(ids); }
+  toast("Deleted.");
   await loadMessages();
 }
 $("#message-history").addEventListener("click", event => {

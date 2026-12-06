@@ -550,3 +550,11 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 .seen{align-self:flex-end;color:#7dffb0;font-size:11px}
 .ms-send{display:flex;gap:8px;align-items:center}.ms-send .lights-btn{flex:1}.ms-send .photo-btn{flex:0 0 46px;width:46px;height:46px;padding:0;border-radius:50%;font-size:20px;background:rgba(246,199,68,.16);border:1px solid rgba(246,199,68,.6);box-shadow:none}
 #pf-clear{width:100%;margin-top:8px}
+.swipe{touch-action:pan-y;position:relative;transition:transform .18s ease,background .15s}
+.swipe.dragging{transition:none}
+.swipe.sw-del{outline:2px solid #ff3358;background-color:rgba(255,51,88,.25)!important}
+.swipe.sw-rep{outline:2px solid #4aa8ff;background-color:rgba(74,168,255,.22)!important}
+.quote{margin:0 0 6px;padding:4px 8px;border-left:3px solid #f6c744;border-radius:4px;background:rgba(0,0,0,.28);color:#d8d2b8;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reply-chip{display:flex;align-items:center;gap:8px;margin:8px 0 0;padding:6px 10px;border-radius:10px;border-left:3px solid #4aa8ff;background:rgba(74,168,255,.14);font-size:12px;color:#cfe6ff}
+.reply-chip[hidden]{display:none}.reply-chip span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reply-chip button{width:28px;height:28px;padding:0;border-radius:50%;background:transparent;border:1px solid rgba(255,255,255,.3);color:#fff;box-shadow:none}

@@ -254,6 +254,7 @@ root.innerHTML = `
       <div id="ms-pane-msgs" hidden><div class="ms-tools"><button type="button" class="ghost" data-ms-act="done">✅ Close open messages</button><button type="button" class="ghost" data-ms-act="old">🗑 Delete older than 30 days</button><button type="button" class="ghost" data-ms-act="all">🗑 Clear all messages</button></div><div id="ms-chat"></div></div>
       </div>
       <div class="ms-foot" hidden>
+      <div class="reply-chip" id="ms-chip" hidden><span></span><button type="button" aria-label="Cancel reply">✕</button></div>
       <form id="ms-form" autocomplete="off"><input type="file" accept="image/*" id="ms-file" hidden><textarea id="ms-text" rows="3" maxlength="1000" placeholder="Send a direct message to this member…" required></textarea><div class="ms-send"><button type="button" class="photo-btn" id="ms-photo" aria-label="Send a picture or GIF">📷</button><button type="submit" class="lights-btn">💬 SEND MESSAGE</button></div></form>
       <p id="ms-status" class="small" aria-live="polite"></p>
       </div>
@@ -380,6 +381,7 @@ root.innerHTML = `
             <div class="pf-sub" id="pf-msg" hidden>
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
               <div id="pf-msg-list" class="stack"></div>
+              <div class="reply-chip" id="pf-chip" hidden><span></span><button type="button" aria-label="Cancel reply">✕</button></div>
               <form id="pf-msg-form" class="msg-bar" hidden><button type="button" class="photo-btn" data-photo-pick aria-label="Send a photo">📷</button><input id="pf-msg-input" name="message" maxlength="1000" placeholder="Message the owner…" autocomplete="off"><button type="submit" aria-label="Send">➤</button></form>
               <button type="button" class="ghost" id="pf-clear" hidden>🗑 Clear history</button>
               <p class="pf-note" id="pf-msg-note" hidden></p>
@@ -622,9 +624,36 @@ const TAG = /\s*\[order:([\w-]+)\]\s*$/;
 /* photos: a member can send pictures to the owner only. Stored privately; message = "📷|path|caption" */
 const photoOf = m => { const t = String(m?.message || ""); if (!t.startsWith("📷|")) return null; const [, path = "", ...cap] = t.split("|"); return { path, caption: cap.join("|") }; };
 const photoUrls = new Map();
-const bodyHtml = m => { const ph = photoOf(m); if (!ph) return safe(m.message); const url = photoUrls.get(ph.path); return `<img class="chat-photo" ${url ? `src="${url}" ` : ""}data-photo="${safe(ph.path)}" alt="Photo">${ph.caption ? `<span class="photo-cap">${safe(ph.caption)}</span>` : ""}`; };
-const lineHtml = l => { const ph = photoOf({ message: l }); return ph ? bodyHtml({ message: l }) : safe(l); };
-const previewText = m => photoOf(m) ? "📷 sent a photo" : String(m.message).slice(0, 50);
+const bodyHtml = m => { const ph = photoOf(m); if (!ph) { const q = splitQuote(m.message); return quoteHtml(q.quote) + safe(q.body); } const url = photoUrls.get(ph.path); return `<img class="chat-photo" ${url ? `src="${url}" ` : ""}data-photo="${safe(ph.path)}" alt="Photo">${ph.caption ? `<span class="photo-cap">${safe(ph.caption)}</span>` : ""}`; };
+/* swipe-to-reply: a quoted message is stored as "↪snippet↵text" */
+const splitQuote = t => { t = String(t ?? ""); if (!t.startsWith("↪")) return { quote: "", body: t }; const i = t.indexOf("↵"); return i < 0 ? { quote: "", body: t } : { quote: t.slice(1, i), body: t.slice(i + 1) }; };
+const withQuote = (quote, text) => quote ? "↪" + String(quote).replace(/[↵\n]/g, " ").slice(0, 80) + "↵" + text : text;
+const snip = raw => { if (photoOf({ message: raw })) return "📷 Photo"; return splitQuote(raw).body.replace(/\s+/g, " ").trim().slice(0, 80); };
+const quoteHtml = q => q ? `<div class="quote">${safe(q)}</div>` : "";
+const bub = (cls, id, raw, inner) => `<div class="bubble ${cls} swipe" data-mid="${safe(id)}" data-q="${safe(snip(raw))}" data-line="${safe(raw)}">${inner}</div>`;
+function enableSwipe(container, onLeft, onRight) {
+  let st = null, last = 0;
+  container.addEventListener("pointerdown", e => { const b = e.target.closest(".swipe"); if (!b || (e.pointerType === "mouse" && e.button !== 0)) return; st = { b, x: e.clientX, y: e.clientY, dx: 0, lock: null, id: e.pointerId }; });
+  container.addEventListener("pointermove", e => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (st.lock === null) { if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) st.lock = "x"; else if (Math.abs(dy) > 10) st.lock = "y"; }
+    if (st.lock === "x") { st.dx = Math.max(-130, Math.min(130, dx)); st.b.classList.add("dragging"); st.b.style.transform = `translateX(${st.dx}px)`; st.b.classList.toggle("sw-del", st.dx < -70); st.b.classList.toggle("sw-rep", st.dx > 70); }
+  });
+  const end = (e, cancel) => {
+    if (!st || e.pointerId !== st.id) return;
+    const { b, dx, lock } = st; st = null;
+    b.classList.remove("dragging", "sw-del", "sw-rep"); b.style.transform = "";
+    if (lock === "x") last = Date.now();
+    if (cancel || lock !== "x") return;
+    if (dx < -70) onLeft(b); else if (dx > 70) onRight(b);
+  };
+  container.addEventListener("pointerup", e => end(e, false));
+  container.addEventListener("pointercancel", e => end(e, true));
+  container.addEventListener("click", e => { if (Date.now() - last < 400) { e.stopPropagation(); e.preventDefault(); } }, true);   // a swipe is not a tap
+}
+const lineHtml = l => { const ph = photoOf({ message: l }); if (ph) return bodyHtml({ message: l }); const q = splitQuote(l); return quoteHtml(q.quote) + safe(q.body); };
+const previewText = m => photoOf(m) ? "📷 sent a photo" : splitQuote(m.message).body.slice(0, 50);
 let hydrating = false, hydrateAgain = false;
 async function photoSrc(path) {
   if (photoUrls.has(path)) return photoUrls.get(path);
@@ -883,7 +912,7 @@ function renderProfile() {
   $$("#pf-msg-tabs [data-ptab]").forEach(btn => btn.classList.toggle("on", btn.dataset.ptab === pfTab));
   const shown = pfTab === "history" ? history : openConvos;
   const chatRows = [...shown].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-40);   // oldest first, like a chat
-  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : `<div class="bubble me">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`}${replyLines(m.reply).map(l => `<div class="bubble them"><b>🕴️ SHADOW</b>${lineHtml(l)}</div>`).join("")}<button type="button" class="bub-del" data-pf-del="${safe(m.id)}" aria-label="Delete this message">🗑</button>`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
+  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : bub("me", m.id, m.message, `${bodyHtml(m)}<small>${when(m.created_at)}</small>`)}${replyLines(m.reply).map(l => bub("them", m.id, l, `<b>🕴️ SHADOW</b>${lineHtml(l)}`)).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
   const live = pfTab !== "history";                     // an open conversation can be continued right here
   pfChatRows = chatRows; $("#pf-clear").hidden = pfTab !== "history" || !chatRows.length;
   $("#pf-msg-form").hidden = !live; $("#pf-to-bath").hidden = live; $("#pf-msg-note").hidden = live;
@@ -913,11 +942,13 @@ $("#profile-close").addEventListener("click", closeProfile);
 $("#pf-close2").addEventListener("click", closeProfile);
 profileSheet.addEventListener("click", event => { if (event.target.id === "profile-sheet") closeProfile(); });
 $("#bath-to-msgs").addEventListener("click", () => openBath());
-$("#pf-msg-list").addEventListener("click", async event => {
-  const b = event.target.closest("[data-pf-del]"); if (!b) return;
-  const m = myMessages.find(x => String(x.id) === b.dataset.pfDel);
-  if (m && await ask("Delete this message?", "DELETE")) { await deleteMessages([m]); renderProfile(); }
-});
+let pfReplyTo = "";
+const setPfReply = q => { pfReplyTo = q || ""; $("#pf-chip").hidden = !pfReplyTo; $("#pf-chip span").textContent = "↩ " + pfReplyTo; if (q) $("#pf-msg-input").focus(); };
+$("#pf-chip button").addEventListener("click", () => setPfReply(""));
+enableSwipe($("#pf-msg-list"), async b => {
+  const m = myMessages.find(x => String(x.id) === b.dataset.mid);
+  if (m && await ask("Delete this message" + (replyLines(m.reply).length && !isDM(m) ? " and the reply attached to it" : "") + "?", "DELETE")) { await deleteMessages([m]); renderProfile(); }
+}, b => setPfReply(b.dataset.q));
 $("#pf-clear").addEventListener("click", async () => {
   if (pfChatRows.length && await ask("Clear all " + pfChatRows.length + " past conversation" + (pfChatRows.length === 1 ? "" : "s") + "? This can't be undone.", "CLEAR")) { await deleteMessages(pfChatRows); renderProfile(); }
 });
@@ -1175,12 +1206,13 @@ async function loadMessages() {
 }
 $("#pf-msg-form").addEventListener("submit", async event => {
   event.preventDefault();
-  const input = $("#pf-msg-input"), message = input.value.trim(); if (!message) return;
+  const input = $("#pf-msg-input"), typed = input.value.trim(); if (!typed) return;
+  const message = withQuote(pfReplyTo, typed);
   const btn = event.submitter; if (btn) btn.disabled = true;
   const { error } = await supabase.from("messages").insert({ customer_id: user.id, message });
   if (btn) btn.disabled = false;
   if (error) { toast("Message could not be sent.", "alert"); return; }
-  input.value = ""; await loadMessages(); renderProfile();
+  input.value = ""; setPfReply(""); await loadMessages(); renderProfile();
   const list = $("#pf-msg-list"); list.scrollTop = list.scrollHeight;
 });
 let photoFrom = "bath";
@@ -1419,7 +1451,7 @@ if (isOwner) {
     const orders = ownerOrders.filter(o => o.customer_id === p.id).slice(0, 5);
     $("#ms-orders").innerHTML = orders.map(o => `<div class="bal-entry"><span>${when(o.created_at)}</span><span>${safe(o.item)} · ${safe(o.quantity)}</span><b>${money(o.total_amount)}</b></div>`).join("") || '<p class="muted small">No orders yet.</p>';
     const rows = ownerPlain().filter(m => m.customer_id === p.id).sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-30);
-    const bubbles = rows.map(m => '<div class="msg-grp">' + (isDM(m) ? "" : `<div class="bubble them">${bodyHtml(m)}<small>${when(m.created_at)}</small></div>`) + replyLines(m.reply).map(l => `<div class="bubble me"><b>You</b>${lineHtml(l)}</div>`).join("") + (replyLines(m.reply).length && m.member_read_at && m.replied_at && new Date(m.member_read_at) >= new Date(m.replied_at) ? '<small class="seen">✓ Seen</small>' : "") + `<button type="button" class="bub-del" data-ms-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");
+    const bubbles = rows.map(m => '<div class="msg-grp">' + (isDM(m) ? "" : bub("them", m.id, m.message, `${bodyHtml(m)}<small>${when(m.created_at)}</small>`)) + replyLines(m.reply).map(l => bub("me", m.id, l, `<b>You</b>${lineHtml(l)}`)).join("") + (replyLines(m.reply).length && m.member_read_at && m.replied_at && new Date(m.member_read_at) >= new Date(m.replied_at) ? '<small class="seen">✓ Seen</small>' : "") + "</div>").join("");
     $("#ms-msg-count").textContent = rows.length;
     patch($("#ms-chat"), bubbles ? `<div class="chat">${bubbles}</div>` : '<p class="muted small">No messages with this member yet.</p>');
   }
@@ -1453,8 +1485,6 @@ if (isOwner) {
     await loadOwnerMessages(); renderMemberSheet();
   }
   $("#ms-pane-msgs").addEventListener("click", event => {
-    const del = event.target.closest("[data-ms-del]");
-    if (del) { const row = ownerMsgs.find(m => String(m.id) === del.dataset.msDel); if (row) deleteMemberMessages([row], "Delete this message"); return; }
     const b = event.target.closest("[data-ms-act]"); if (!b || !openMemberId) return;
     const mine = ownerPlain().filter(m => m.customer_id === openMemberId);
     if (b.dataset.msAct === "done") { const open = mine.filter(m => !hasDone(m)); if (!open.length) toast("Nothing open."); else setMessageDone(open.map(m => m.id).join(","), true).then(renderMemberSheet); }
@@ -1471,6 +1501,20 @@ if (isOwner) {
     openMemberById(el.dataset.openMember, el.dataset.openTab || "profile");
   });
   $("#ms-close").addEventListener("click", () => { memberSheet.hidden = true; });
+  let msReplyTo = "";
+  const setMsReply = q => { msReplyTo = q || ""; $("#ms-chip").hidden = !msReplyTo; $("#ms-chip span").textContent = "↩ " + msReplyTo; if (q) $("#ms-text").focus(); };
+  $("#ms-chip button").addEventListener("click", () => setMsReply(""));
+  enableSwipe($("#ms-chat"), async b => {
+    const row = ownerMsgs.find(m => String(m.id) === b.dataset.mid); if (!row) return;
+    if (b.classList.contains("me") && !isDM(row) && replyLines(row.reply).length > 0) {            // your own reply: take back just that line
+      if (!await ask("Delete this reply?", "DELETE")) return;
+      const lines = String(row.reply).split("\n"), at = lines.findIndex(l => l.trim() === b.dataset.line); if (at >= 0) lines.splice(at, 1);
+      const { error } = await supabase.from("messages").update({ reply: lines.join("\n") || null }).eq("id", row.id);
+      if (error) { toast("Could not delete it.", "alert"); return; }
+      await loadOwnerMessages(); renderMemberSheet(); return;
+    }
+    deleteMemberMessages([row], isDM(row) ? "Delete this message" : "Delete this message and the reply attached to it");
+  }, b => setMsReply(b.dataset.q));
   $("#ms-photo").addEventListener("click", () => { $("#ms-file").value = ""; $("#ms-file").click(); });
   $("#ms-file").addEventListener("change", async event => {
     const file = event.target.files?.[0]; if (!file || !openMemberId) return;
@@ -1485,12 +1529,13 @@ if (isOwner) {
   });
   $("#ms-form").addEventListener("submit", async event => {
     event.preventDefault();
-    const text = $("#ms-text").value.trim(); if (!text || !openMemberId) return;
+    const typed = $("#ms-text").value.trim(); if (!typed || !openMemberId) return;
+    const text = withQuote(msReplyTo, typed);
     const btn = event.submitter; if (btn) btn.disabled = true;
     const { error } = await supabase.from("messages").insert({ customer_id: openMemberId, message: "📣DM", reply: text.slice(0, 1000), replied_at: new Date().toISOString(), owner_read_at: new Date().toISOString() });
     if (btn) btn.disabled = false;
     if (error) { console.error(error); $("#ms-status").textContent = "Could not send it. Try again."; return; }
-    $("#ms-text").value = ""; $("#ms-status").textContent = "Sent. They get an alert.";
+    $("#ms-text").value = ""; setMsReply(""); $("#ms-status").textContent = "Sent. They get an alert.";
     await loadOwnerMessages(); renderMemberSheet(); const body = $("#member-sheet .ms-body"); if (body) body.scrollTop = body.scrollHeight;
   });
   $("#memo-form").addEventListener("submit", async event => {

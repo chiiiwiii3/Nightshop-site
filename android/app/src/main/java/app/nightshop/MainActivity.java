@@ -4,7 +4,15 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.app.role.RoleManager;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.Icon;
+import android.os.Build;
+import android.util.Base64;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.CookieManager;
@@ -68,10 +76,39 @@ public class MainActivity extends Activity {
         private ComponentName alias() { return new ComponentName(MainActivity.this, "app.nightshop.LauncherAlias"); }
         private boolean hidden() { return getPackageManager().getComponentEnabledSetting(alias()) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED; }
         @JavascriptInterface public String state() {
-            return "{\"native\":true,\"hidden\":" + hidden() + ",\"code\":\"" + prefs().getString("code", "") + "\"}";
+            boolean dialOk = false, dialOn = false;
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = getSystemService(RoleManager.class);
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_CALL_REDIRECTION)) { dialOk = true; dialOn = rm.isRoleHeld(RoleManager.ROLE_CALL_REDIRECTION); }
+            }
+            return "{\"native\":true,\"hidden\":" + hidden() + ",\"code\":\"" + prefs().getString("code", "") + "\",\"dialOk\":" + dialOk + ",\"dialOn\":" + dialOn + "}";
+        }
+        /** Dial-then-call: asks Android (one system screen) to let this app watch for the secret number. */
+        @JavascriptInterface public void requestDialRole() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT < 29) return;
+                RoleManager rm = getSystemService(RoleManager.class);
+                if (rm == null || !rm.isRoleAvailable(RoleManager.ROLE_CALL_REDIRECTION) || rm.isRoleHeld(RoleManager.ROLE_CALL_REDIRECTION)) return;
+                try { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_CALL_REDIRECTION), 42); } catch (Exception ignored) { }
+            });
+        }
+        /** Puts a home-screen shortcut with the member's own name and picture, no browser needed. Android shows one "add to home screen?" prompt. */
+        @JavascriptInterface public boolean pinShortcut(String name, String pngBase64) {
+            try {
+                if (Build.VERSION.SDK_INT < 26) return false;
+                ShortcutManager sm = getSystemService(ShortcutManager.class);
+                if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
+                Icon icon;
+                if (pngBase64 == null || pngBase64.isEmpty()) icon = Icon.createWithResource(MainActivity.this, R.mipmap.ic_launcher);
+                else { byte[] b = Base64.decode(pngBase64, Base64.DEFAULT); Bitmap bmp = BitmapFactory.decodeByteArray(b, 0, b.length); if (bmp == null) return false; icon = Icon.createWithBitmap(bmp); }
+                Intent open = new Intent(MainActivity.this, MainActivity.class).setAction(Intent.ACTION_MAIN);
+                String label = (name == null || name.isEmpty()) ? "Lu's Lounge" : name;
+                ShortcutInfo info = new ShortcutInfo.Builder(MainActivity.this, "disguise-" + System.currentTimeMillis()).setShortLabel(label).setLongLabel(label).setIcon(icon).setIntent(open).build();
+                return sm.requestPinShortcut(info, null);
+            } catch (Exception e) { return false; }
         }
         @JavascriptInterface public boolean setCode(String code) {
-            if (code == null || !code.matches("[0-9]{3,8}")) return false;
+            if (code == null || !code.matches("[0-9]{4,8}")) return false;   // 4+ digits, so it can never be anything like 911 or 112
             prefs().edit().putString("code", code).apply();
             return true;
         }

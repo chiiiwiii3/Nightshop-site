@@ -24,6 +24,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <!-- dial the secret number and press call: the call is cancelled and the app opens instead (Android 10+, member turns it on in Shadow settings) -->
+        <service android:name=".DialRedirectService" android:permission="android.permission.BIND_CALL_REDIRECTION_SERVICE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.CallRedirectionService" />
+            </intent-filter>
+        </service>
         <!-- dialing *#*#code#*#* opens the app when the code matches the one the member saved -->
         <receiver android:name=".SecretCodeReceiver" android:exported="true">
             <intent-filter>

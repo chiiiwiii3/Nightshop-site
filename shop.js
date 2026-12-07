@@ -401,9 +401,11 @@ root.innerHTML = `
               <p class="pf-note">Only your side is cleared, including your order chats. The shop keeps its own copy, and your orders and balance are not affected.</p>
               <h4 class="sh-h">Hide the icon &amp; secret dial code</h4>
               <div id="sh-native" hidden>
-                <p class="pf-note">Choose a short secret number. Dial <b id="sh-dialfmt">*#*#___#*#*</b> in your phone's dialer to open the app, even when its icon is hidden.</p>
-                <input id="sh-code" inputmode="numeric" maxlength="8" placeholder="Your secret number (3–8 digits)" autocomplete="off">
+                <p class="pf-note">Choose a secret number. Open the app by dialing it and pressing call, or by dialing <b id="sh-dialfmt">*#*#___#*#*</b>. Both work even when the icon is hidden.</p>
+                <input id="sh-code" inputmode="numeric" maxlength="8" placeholder="Your secret number (4–8 digits)" autocomplete="off">
                 <button type="button" class="pf-btn" id="sh-code-save">Save my number</button>
+                <div id="sh-dialbox" hidden><button type="button" class="pf-btn" id="sh-dialon">📞 Turn on: dial my number, then call</button><p class="pf-note" id="sh-dialstate"></p></div>
+                <button type="button" class="pf-btn" id="sh-pin" hidden>📌 Put my disguise on the home screen</button>
                 <label class="sh-toggle"><input type="checkbox" id="sh-hide"><span>Hide the app icon on this phone</span></label>
                 <p class="pf-note" id="sh-native-note" aria-live="polite"></p>
               </div>
@@ -1047,13 +1049,22 @@ paintAvatars();
   if (nat) {
     $("#sh-native").hidden = false; $("#sh-native-off").hidden = true;
     const st = () => { try { return JSON.parse(nat.state()); } catch { return { code: "", hidden: false }; } };
-    const refresh = () => { const s = st(); $("#sh-code").value = s.code; $("#sh-hide").checked = s.hidden; $("#sh-dialfmt").textContent = "*#*#" + (s.code || "___") + "#*#*"; };
+    const refresh = () => { const s = st(); $("#sh-dialbox").hidden = !s.dialOk; $("#sh-dialon").hidden = !!s.dialOn; $("#sh-dialstate").textContent = s.dialOn ? "On. Type " + (s.code || "your number") + " in the dialer and press call. The app opens instead of calling." : "Android will ask you once to allow it."; $("#sh-pin").hidden = false; $("#sh-code").value = s.code; $("#sh-hide").checked = s.hidden; $("#sh-dialfmt").textContent = "*#*#" + (s.code || "___") + "#*#*"; };
     refresh();
     $("#sh-code-save").addEventListener("click", () => {
       const note = $("#sh-native-note"), code = $("#sh-code").value.trim();
-      if (!/^[0-9]{3,8}$/.test(code)) { note.textContent = "Use 3 to 8 digits, numbers only."; return; }
+      if (!/^[0-9]{4,8}$/.test(code)) { note.textContent = "Use 4 to 8 digits, numbers only."; return; }
       note.textContent = nat.setCode(code) ? "Saved. Dial *#*#" + code + "#*#* to open the app. Try it before hiding the icon." : "That number can't be used.";
       refresh();
+    });
+    $("#sh-dialon").addEventListener("click", () => { if (!st().code) { $("#sh-native-note").textContent = "Save your secret number first."; return; } nat.requestDialRole(); setTimeout(refresh, 4000); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    $("#sh-pin").addEventListener("click", () => {                  // no browser: the app puts the shortcut on the home screen itself
+      const note = $("#sh-native-note"), name = pick.mode === "none" ? BLANK : ($("#sh-name").value.trim() || "Lu’s Lounge");
+      let png = "";
+      if (pick.mode === "pic" && pick.i192) png = pick.i192.split(",")[1] || ""; else if (pick.mode === "none") png = dg.blankIcon(192).split(",")[1] || "";
+      if (pick.mode === "pic" && !png) { note.textContent = "Pick a picture first."; return; }
+      note.textContent = nat.pinShortcut(name, png) ? "Confirm adding it when Android asks. Then turn on “Hide the app icon” below to remove the original." : "This phone could not add it. Use the steps above instead.";
     });
     $("#sh-hide").addEventListener("change", async event => {
       const note = $("#sh-native-note"), want = event.target.checked;

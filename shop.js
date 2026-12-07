@@ -393,7 +393,7 @@ root.innerHTML = `
               <p class="pf-note" id="sh-note" aria-live="polite"></p>
               <h4 class="sh-h">Messages disappear</h4>
               <label class="sh-toggle"><input type="checkbox" id="sh-vanish"><span>Hide my messages 24 hours after they're sent</span></label>
-              <p class="pf-note">Only your side is cleared. The shop keeps its own copy. Order chats are never hidden.</p>
+              <p class="pf-note">Only your side is cleared, including your order chats. The shop keeps its own copy, and your orders and balance are not affected.</p>
               <h4 class="sh-h">Hide the icon &amp; secret dial code</h4>
               <p class="pf-note">Android app only. Coming with the final Android app. iPhone can't do this.</p>
             </div>
@@ -1251,7 +1251,7 @@ async function markMyRead() {
   const { error } = await supabase.rpc("member_mark_read"); if (error) console.error(error);
 }
 let disappearOn = false;
-const expired = m => disappearOn && !parseTagged(m) && Date.now() - new Date(m.created_at) > 864e5 && (!m.replied_at || Date.now() - new Date(m.replied_at) > 864e5);
+const expired = m => disappearOn && Date.now() - new Date(m.created_at) > 864e5 && (!m.replied_at || Date.now() - new Date(m.replied_at) > 864e5);
 let lastExpire = 0;
 async function expireNow() { if (!disappearOn || Date.now() - lastExpire < 60000) return; lastExpire = Date.now(); const { error } = await supabase.rpc("member_expire_messages"); if (error) console.error(error); }
 if (!isOwner) supabase.from("profiles").select("disappear_24h").eq("id", user.id).maybeSingle().then(({ data }) => { disappearOn = Boolean(data?.disappear_24h); const box = $("#sh-vanish"); if (box) box.checked = disappearOn; if (disappearOn) { expireNow(); loadMessages().then(renderProfile); } });

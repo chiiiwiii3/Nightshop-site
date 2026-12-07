@@ -575,3 +575,4 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 #sh-name{width:100%;box-sizing:border-box;margin:6px 0}
 .sh-prev{display:flex;align-items:center;gap:10px;margin:8px 0}.sh-prev img{width:56px;height:56px;border-radius:14px;background:#000}
 .sh-toggle{display:flex;align-items:center;gap:10px;margin:6px 0}.sh-toggle input{width:22px;height:22px}
+.sh-mode{margin:6px 0}#sh-img.blank{background:repeating-conic-gradient(#555 0 25%,#333 0 50%) 50%/12px 12px}

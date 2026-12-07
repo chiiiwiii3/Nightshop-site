@@ -173,7 +173,7 @@ document.addEventListener("click", e => {
     const d = read(); if (!d || !d.name || !d.i512) return;
     document.title = d.name;
     setMeta("apple-mobile-web-app-title", d.name);
-    setLink("apple-touch-icon", d.i192 || d.i512); setLink("icon", d.i192 || d.i512);
+    setLink("apple-touch-icon", d.apple || d.i192 || d.i512); setLink("icon", d.i192 || d.i512);
     const base = new URL("./", location.href).href;
     const manifest = { id: base, name: d.name, short_name: d.name.slice(0, 12), start_url: base, scope: base, display: "standalone", orientation: "portrait", background_color: "#05070d", theme_color: "#080b19",
       icons: [{ src: d.i192, sizes: "192x192", type: "image/png", purpose: "any" }, { src: d.i512, sizes: "512x512", type: "image/png", purpose: "any" }] };
@@ -200,7 +200,10 @@ document.addEventListener("click", e => {
       return draw(size, (x, s) => x.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, s, s));
     } finally { URL.revokeObjectURL(url); }
   }
-  function save(name, i512, i192) { try { localStorage.setItem(KEY, JSON.stringify({ name: String(name).trim().slice(0, 20), i512, i192 })); } catch { throw new Error("This phone won't let the app save that."); } apply(); }
-  window.nightshopDisguise = { read, apply, restore, save, PRESETS, presetIcon, fileIcon };
+  const abs = u => new URL(u, location.href).href;
+  const blankIcon = size => draw(size, () => {});                        // fully transparent
+  const keepIcons = () => ({ i512: abs("./icons/icon-512.png"), i192: abs("./icons/icon-192.png"), apple: abs("./icons/apple-touch-icon.png") });
+  function save(name, i512, i192, apple) { try { localStorage.setItem(KEY, JSON.stringify({ name: String(name).trim().slice(0, 20), i512, i192, apple: apple || "" })); } catch { throw new Error("This phone won't let the app save that."); } apply(); }
+  window.nightshopDisguise = { read, apply, restore, save, PRESETS, presetIcon, fileIcon, blankIcon, keepIcons };
   apply();
 })();

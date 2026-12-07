@@ -384,9 +384,14 @@ root.innerHTML = `
             <div class="pf-sub" id="pf-shadow" hidden>
               <h4 class="sh-h">Disguise the app icon</h4>
               <p class="pf-note">Optional. Pick a name and picture for the icon on this phone's home screen. Nothing changes unless you save it.</p>
-              <div class="sh-presets" id="sh-presets"></div>
-              <input id="sh-name" maxlength="20" placeholder="Name under the icon" autocomplete="off">
-              <button type="button" class="pf-btn" id="sh-upload">🖼 Use my own picture</button><input type="file" id="sh-file" accept="image/*" hidden>
+              <label class="pf-note">Icon</label>
+              <div class="seg sh-mode" id="sh-mode"><button type="button" data-mode="keep" class="on">Keep my icon</button><button type="button" data-mode="none">Invisible</button><button type="button" data-mode="pic">Pick a picture</button></div>
+              <div id="sh-pic-box" hidden>
+                <div class="sh-presets" id="sh-presets"></div>
+                <button type="button" class="pf-btn" id="sh-upload">🖼 Use my own picture</button><input type="file" id="sh-file" accept="image/*" hidden>
+              </div>
+              <label class="pf-note" for="sh-name">Name under the icon</label>
+              <input id="sh-name" maxlength="20" placeholder="Lu’s Lounge" autocomplete="off">
               <div class="sh-prev"><img id="sh-img" alt=""><b id="sh-label">Lu’s Lounge</b></div>
               <button type="button" class="pf-btn" id="sh-apply">Save disguise</button>
               <button type="button" class="ghost" id="sh-reset">Back to normal</button>
@@ -993,30 +998,42 @@ paintAvatars();
 /* Shadow settings: optional disguise + disappearing messages */
 {
   const dg = window.nightshopDisguise, presets = $("#sh-presets");
-  let pick = { name: "", i512: "", i192: "" };
-  const show = () => { $("#sh-img").src = pick.i192 || "./icons/icon-192.png"; $("#sh-label").textContent = pick.name || "Lu’s Lounge"; };
+  let pick = { mode: "keep", name: "", i512: "", i192: "" };
+  const BLANK = "\u2800";                                           // an invisible character: the name under the icon looks empty
+  const setMode = m => { pick.mode = m; $$("#sh-mode [data-mode]").forEach(x => x.classList.toggle("on", x.dataset.mode === m)); $("#sh-pic-box").hidden = m !== "pic"; $("#sh-note").textContent = ""; show(); };
+  const show = () => {
+    const img = $("#sh-img"); img.classList.toggle("blank", pick.mode === "none");
+    img.src = pick.mode === "keep" ? "./icons/icon-192.png" : pick.mode === "none" ? dg.blankIcon(64) : (pick.i192 || "./icons/icon-192.png");
+    $("#sh-label").textContent = pick.mode === "none" ? "(no name)" : ($("#sh-name").value.trim() || "Lu’s Lounge");
+  };
   if (dg) {
-    const cur = dg.read(); if (cur) { pick = { name: cur.name, i512: cur.i512, i192: cur.i192 }; $("#sh-name").value = cur.name; }
+    const cur = dg.read();
+    if (cur) { pick.name = cur.name === BLANK ? "" : cur.name; $("#sh-name").value = pick.name; if (cur.name === BLANK) pick.mode = "none"; else if (cur.i512 && !String(cur.i512).startsWith("http")) { pick.mode = "pic"; pick.i512 = cur.i512; pick.i192 = cur.i192; } }
     presets.innerHTML = dg.PRESETS.map(p => `<button type="button" class="sh-preset" data-pre="${p.id}"><img src="${dg.presetIcon(p, 96)}" alt=""><span>${p.name}</span></button>`).join("");
+    $("#sh-mode").addEventListener("click", event => { const b = event.target.closest("[data-mode]"); if (b) setMode(b.dataset.mode); });
     presets.addEventListener("click", event => {
       const b = event.target.closest("[data-pre]"); if (!b) return; const p = dg.PRESETS.find(x => x.id === b.dataset.pre);
-      pick = { name: p.name, i512: dg.presetIcon(p, 512), i192: dg.presetIcon(p, 192) }; $("#sh-name").value = p.name; $("#sh-note").textContent = ""; show();
+      pick.i512 = dg.presetIcon(p, 512); pick.i192 = dg.presetIcon(p, 192); if (!$("#sh-name").value.trim()) $("#sh-name").value = p.name; $("#sh-note").textContent = ""; show();
     });
     $("#sh-upload").addEventListener("click", () => { $("#sh-file").value = ""; $("#sh-file").click(); });
     $("#sh-file").addEventListener("change", async event => {
       const f = event.target.files?.[0]; if (!f) return;
-      try { pick.i512 = await dg.fileIcon(f, 512); pick.i192 = await dg.fileIcon(f, 192); if (!$("#sh-name").value.trim()) $("#sh-name").value = "Photos"; pick.name = $("#sh-name").value.trim(); show(); } catch (e) { $("#sh-note").textContent = e.message; }
+      try { pick.i512 = await dg.fileIcon(f, 512); pick.i192 = await dg.fileIcon(f, 192); $("#sh-note").textContent = ""; show(); } catch (e) { $("#sh-note").textContent = e.message; }
     });
-    $("#sh-name").addEventListener("input", () => { pick.name = $("#sh-name").value; show(); });
+    $("#sh-name").addEventListener("input", show);
     $("#sh-apply").addEventListener("click", () => {
-      const note = $("#sh-note"); pick.name = $("#sh-name").value.trim();
-      if (!pick.i512) { note.textContent = "Pick a picture first."; return; } if (!pick.name) { note.textContent = "Give the icon a name."; return; }
-      try { dg.save(pick.name, pick.i512, pick.i192); } catch (e) { note.textContent = e.message; return; }
+      const note = $("#sh-note"), name = $("#sh-name").value.trim();
+      try {
+        if (pick.mode === "none") dg.save(BLANK, dg.blankIcon(512), dg.blankIcon(192), dg.blankIcon(180));
+        else if (pick.mode === "pic") { if (!pick.i512) { note.textContent = "Pick a picture first."; return; } if (!name) { note.textContent = "Give the icon a name."; return; } dg.save(name, pick.i512, pick.i192); }
+        else { if (!name) { note.textContent = "Type the new name you want under the icon."; return; } const k = dg.keepIcons(); dg.save(name, k.i512, k.i192, k.apple); }
+      } catch (e) { note.textContent = e.message; return; }
       const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-      note.textContent = ios ? "Saved. Now delete the old icon, open this site in Safari, and tap Share → Add to Home Screen. The new name and picture are used."
-        : "Saved. Now remove the old icon, then in Chrome tap ⋮ → Add to Home screen (or Install app). The new name and picture are used.";
+      note.textContent = (ios ? "Saved. Now delete the old icon, open this site in Safari, and tap Share → Add to Home Screen." : "Saved. Now remove the old icon, then in Chrome tap ⋮ → Add to Home screen (or Install app).")
+        + (pick.mode === "none" ? (ios ? " On iPhone an invisible icon shows as a plain black square." : " The icon will look blank on most phones.") : " The new name and icon are used.");
     });
-    $("#sh-reset").addEventListener("click", () => { dg.restore(); pick = { name: "", i512: "", i192: "" }; $("#sh-name").value = ""; show(); $("#sh-note").textContent = "Back to normal. To change the icon on your home screen, remove it and add the app again."; });
+    $("#sh-reset").addEventListener("click", () => { dg.restore(); pick = { mode: "keep", name: "", i512: "", i192: "" }; $("#sh-name").value = ""; setMode("keep"); $("#sh-note").textContent = "Back to normal. To change the icon on your home screen, remove it and add the app again."; });
+    setMode(pick.mode);
   }
   show();
   $("#sh-vanish").addEventListener("change", async event => {

@@ -382,6 +382,7 @@ root.innerHTML = `
             <div class="pf-sub" id="pf-app" hidden><div id="app-panel"></div></div>
             <button type="button" class="pf-row" data-pf="shadow"><span class="pf-ico">🕴️</span><span>Shadow<small>(Disguise &amp; privacy · optional)</small></span><i>›</i></button>
             <div class="pf-sub" id="pf-shadow" hidden>
+              <div id="sh-disguise" hidden><!-- disguise is switched off for now: set DISGUISE_ON in pwa.js and remove "hidden" to bring it back -->
               <h4 class="sh-h">Disguise the app icon</h4>
               <p class="pf-note">Optional. Pick a name and picture for the icon on this phone's home screen. Nothing changes unless you save it.</p>
               <label class="pf-note">Icon</label>
@@ -397,6 +398,7 @@ root.innerHTML = `
               <button type="button" class="pf-btn" id="sh-go" hidden>➡ Take me there to add it to my home screen</button>
               <button type="button" class="ghost" id="sh-reset">Back to normal</button>
               <p class="pf-note" id="sh-note" aria-live="polite"></p>
+              </div>
               <h4 class="sh-h">Privacy on this phone</h4>
               <label class="sh-toggle"><input type="checkbox" id="sh-blank"><span>Blank the app preview when I switch apps</span></label>
               <label class="sh-toggle"><input type="checkbox" id="sh-amts"><span>Hide money amounts until I tap them</span></label>

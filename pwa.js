@@ -183,6 +183,7 @@ document.addEventListener("click", e => {
   }
   function restore() {
     try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+    tellWorker("");
     document.title = "Lu’s Lounge"; setMeta("apple-mobile-web-app-title", "Lu’s Lounge");
     setLink("apple-touch-icon", "./icons/apple-touch-icon.png"); setLink("icon", "./icons/icon-192.png");
     if (manifestLink) manifestLink.href = originalManifest;
@@ -245,5 +246,6 @@ document.addEventListener("click", e => {
     } catch { /* bad link: ignore */ }
   }
   window.nightshopDisguise = { read, apply, restore, save, PRESETS, presetIcon, fileIcon, blankIcon, keepIcons, goAdd };
-  apply(); receive();
+  const DISGUISE_ON = false;                                      // switched off for now; any disguise saved earlier is cleared
+  if (DISGUISE_ON) { apply(); receive(); } else restore();
 })();

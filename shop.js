@@ -385,7 +385,7 @@ root.innerHTML = `
           </section>
           <section class="pf-box pf-messages" id="pf-msg-box">
             <h3><span class="pf-ico">💬</span> Messages</h3>
-            <button type="button" class="pf-row pf-from" data-pf="msg"><img src="./art/shadowman.jpg" alt=""><span>From: Shadowman<small>Tap to view message history</small></span><i>›</i></button>
+            <button type="button" class="pf-row pf-from" data-pf="msg"><span style="font-size:26px;margin-right:12px" aria-hidden="true">💬</span><span>Messages<small>Tap to open your conversation</small></span><i>›</i></button>
             <div class="pf-sub" id="pf-msg" hidden>
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
               <div id="pf-msg-list" class="stack"></div>
@@ -519,8 +519,8 @@ function applyTheme() {
     button.disabled = !shopOpen || level === "out"; button.hidden = !shopOpen || level === "out";   // out of stock: the hologram disappears
     button.classList.toggle("low", level === "low");                                              // low: it blinks red but can still be ordered
   });
-  if (selected && itemLevel(selected.id) === "out") closeOrder();
-  else if (selected && !$("#order-sheet").hidden) { if (levelOfKey(stockKey(selected.id, opt.size)) === "out") { const alt = STOCK.find(s => s.item === selected.id && levelOfKey(s.key) !== "out"); if (alt?.size) opt.size = alt.size; } renderOptions(); }
+  if (selected && selected.kind === "amount" ? false : selected && itemLevel("tea") === "out" && itemLevel("shot") === "out") closeOrder();
+  else if (selected && !$("#order-sheet").hidden) { if (selected.kind !== "amount") for (const k of ["tea", "shot"]) { if (levelOfKey(stockKey(k, opt[k].size)) === "out") { const alt = STOCK.find(x => x.item === k && levelOfKey(x.key) !== "out"); if (alt?.size) opt[k].size = alt.size; else opt[k].qty = 0; } } renderOptions(); }
   if (!shopOpen) closeOrder();
   const lights = $("#toggle-shop");
   if (lights) lights.textContent = shopOpen ? "💡 LIGHTS BLUE · SHOP OPEN — tap to close" : "💡 LIGHTS RED · SHOP CLOSED — tap to open";
@@ -549,16 +549,15 @@ async function refreshStatus() {
 
 /* ---------- ordering ---------- */
 let selected = null, opt = {};
-function unitPrice() {
-  if (selected.kind === "tea") return opt.size === "Small" ? 20 : 35;
-  if (selected.kind === "shot") return opt.size === "Small" ? 5 : 10;
-  return 0;
-}
+const HERBAL = { tea: { icon: "🌴", name: "Herbal teas", price: { Small: 20, Big: 35 }, sizes: [["Small", "Small · $20"], ["Big", "Big · $35"]], per: "bundle" }, shot: { icon: "⚕️", name: "Herbal shots", price: { Small: 5, Medium: 10 }, sizes: [["Small", "Small · $5 each"], ["Medium", "Medium · $10 each"]], per: "shot" } };
+const herbalLines = () => ["tea", "shot"].map(k => ({ k, size: opt[k].size, qty: opt[k].qty, each: HERBAL[k].price[opt[k].size], label: HERBAL[k].name + " · " + opt[k].size })).filter(l => l.qty > 0).map(l => ({ ...l, sub: l.each * l.qty }));
 function computeOrder() {
   if (selected.kind === "amount") return { item: selected.name + " · spending amount", quantity: 1, total: opt.amount };
-  if (selected.kind === "tea") return { item: selected.name + " · " + opt.size, quantity: opt.bundle, total: unitPrice() * opt.bundle };
-  return { item: selected.name + " · " + opt.size, quantity: opt.qty, total: unitPrice() * opt.qty };
+  const lines = herbalLines(), total = lines.reduce((n, l) => n + l.sub, 0);
+  if (lines.length === 1) return { item: lines[0].label, quantity: lines[0].qty, total };                      // one kind: same as before
+  return { item: lines.map(l => l.label + " ×" + l.qty).join(" + "), quantity: 1, total };                     // both: the counts are in the item text
 }
+const orderLine = o => String(o.item).includes(" + ") ? o.item : o.item + " × " + o.quantity;
 function sized(itemId, values) {                              // out sizes are crossed off; low sizes say so but can still be ordered
   return values.map(([value, label]) => { const level = levelOfKey(stockKey(itemId, value)); return [value, label + (level === "out" ? " · OUT" : level === "low" ? " · low" : ""), level === "out"]; });
 }
@@ -569,26 +568,33 @@ function renderOptions() {
   let html = "";
   if (selected.kind === "amount") {
     html = "<label>Spending amount (minimum $20, $5 steps)</label>" + stepper("amt-", money(opt.amount), "amt+");
-  } else if (selected.kind === "tea") {
-    html = "<label>Size</label>" + seg("size", sized("tea", [["Small", "Small · $20"], ["Big", "Big · $35"]]), opt.size) +
-           "<label>Bundle</label>" + seg("bundle", [[1, "1"], [2, "2"], [4, "4"]], opt.bundle);
   } else {
-    html = "<label>Size</label>" + seg("size", sized("shot", [["Small", "Small · $5 each"], ["Medium", "Medium · $10 each"]]), opt.size) +
-           "<label>Number of shots</label>" + stepper("qty-", String(opt.qty), "qty+");
+    html = '<p class="muted small herbal-hint">Order teas, shots, or both. Set how many of each; the total updates as you go.</p>';
+    for (const k of ["tea", "shot"]) {
+      const h = HERBAL[k], gone = itemLevel(k) === "out", st = opt[k];
+      html += `<div class="herbal-box ${st.qty > 0 ? "on" : ""}${gone ? " gone" : ""}"><h4>${h.icon} ${h.name}${gone ? " · sold out" : ""}</h4>` + (gone ? "" :
+        seg("size-" + k, sized(k, h.sizes), st.size) +
+        `<div class="herbal-qty"><span>How many ${h.per}s</span>${stepper("q-" + k + "-", String(st.qty), "q-" + k + "+")}</div>` +
+        (st.qty > 0 ? `<div class="herbal-sub">${st.qty} × ${money(h.price[st.size])} = <b>${money(h.price[st.size] * st.qty)}</b></div>` : '<div class="herbal-sub muted">None selected</div>')) + "</div>";
+    }
+    const lines = herbalLines();
+    html += '<div class="herbal-sum"><h4>Your order</h4>' + (lines.length ? lines.map(l => `<div><span>${HERBAL[l.k].icon} ${safe(l.label)} × ${l.qty}</span><b>${money(l.sub)}</b></div>`).join("") : '<div class="muted"><span>Nothing selected yet</span></div>') + "</div>";
   }
   $("#order-options").innerHTML = html;
-  $("#order-total").textContent = money(computeOrder().total);
+  $("#order-total").textContent = money(selected.kind === "amount" ? opt.amount : computeOrder().total);
 }
 function openOrder(item) {
   if (!shopOpen) return;
   selected = item;
-  opt = { amount: 20, size: "Small", bundle: 1, qty: 1 };
-  const firstOk = STOCK.find(s => s.item === item.id && levelOfKey(s.key) !== "out"); if (firstOk?.size) opt.size = firstOk.size;
+  opt = { amount: 20, tea: { size: "Small", qty: 0 }, shot: { size: "Small", qty: 0 } };
+  for (const k of ["tea", "shot"]) { const ok = STOCK.find(x => x.item === k && levelOfKey(x.key) !== "out"); if (ok?.size) opt[k].size = ok.size; }
+  if (item.kind === "tea" || item.kind === "shot") { opt[item.kind].qty = itemLevel(item.kind) === "out" ? 0 : 1; if (!opt.tea.qty && !opt.shot.qty) opt[item.kind === "tea" ? "shot" : "tea"].qty = 1; }
   const sheet = $("#order-sheet");
   sheet.style.setProperty("--c", COLORS[item.color]);
-  $("#order-glyph").textContent = item.icon;
-  $("#order-title").textContent = item.icon + " " + item.name;
-  $("#order-detail").textContent = item.detail;
+  const herbal = item.kind === "tea" || item.kind === "shot";
+  $("#order-glyph").textContent = herbal ? "🌴⚕️" : item.icon;
+  $("#order-title").textContent = herbal ? "🌴 Herbal teas & ⚕️ shots" : item.icon + " " + item.name;
+  $("#order-detail").textContent = herbal ? "Get either one, or both in the same order." : item.detail;
   $("#order-note").textContent = "";
   renderOptions();
   sheet.hidden = false;
@@ -619,10 +625,11 @@ $("#order-options").addEventListener("click", event => {
   const act = button.dataset.act, value = button.dataset.v;
   if (act === "amt-") opt.amount = Math.max(20, opt.amount - 5);
   if (act === "amt+") opt.amount = Math.min(10000, opt.amount + 5);
-  if (act === "size") opt.size = value;
-  if (act === "bundle") opt.bundle = Number(value);
-  if (act === "qty-") opt.qty = Math.max(1, opt.qty - 1);
-  if (act === "qty+") opt.qty = Math.min(99, opt.qty + 1);
+  const m = act.match(/^(size|q)-(tea|shot)([+-]?)$/);
+  if (m) {
+    const st = opt[m[2]];
+    if (m[1] === "size") st.size = value; else st.qty = Math.max(0, Math.min(99, st.qty + (m[3] === "+" ? 1 : -1)));
+  }
   renderOptions();
 });
 /* ---------- order conversations ----------
@@ -759,11 +766,14 @@ const rememberHidden = ids => {
 $("#place-order").addEventListener("click", async () => {
   const note = $("#order-note");
   if (!shopOpen || !selected) { note.textContent = "The shop is closed."; return; }
-  if (levelOfKey(stockKey(selected.id, opt.size)) === "out") { note.textContent = "Sorry, that one just ran out."; return; }
+  if (selected.kind !== "amount") {
+    const lines = herbalLines();
+    if (!lines.length) { note.textContent = "Choose at least one tea or shot."; return; }
+    if (lines.some(l => levelOfKey(stockKey(l.k, l.size)) === "out")) { note.textContent = "Sorry, one of those just ran out."; return; }
+  }
   const order = computeOrder();
   if (selected.kind === "amount" && (!Number.isFinite(order.total) || order.total < 20 || order.total > 10000 || order.total % 5 !== 0)) { note.textContent = "Choose $20 or more in $5 steps."; return; }
-  if (selected.kind === "shot" && (!Number.isInteger(order.quantity) || order.quantity < 1 || order.quantity > 99)) { note.textContent = "Choose 1–99 shots."; return; }
-  const color = COLORS[selected.color], orderMsg = $("#order-msg").value.trim().slice(0, 400);
+  const color = COLORS[selected.kind === "amount" ? selected.color : "gold"], orderMsg = $("#order-msg").value.trim().slice(0, 400);
   const go = $("#place-order"); go.disabled = true; note.textContent = "Sending…";
   const { error } = await supabase.from("orders").insert({ customer_id: user.id, item: order.item, quantity: order.quantity, total_amount: order.total });
   go.disabled = false;
@@ -774,7 +784,7 @@ $("#place-order").addEventListener("click", async () => {
   const placed = myOrders[0];                                   // newest first
   if (!placed) { toast("Order sent. You'll get a reply here as soon as the owner answers."); return; }
   // every order gets its own conversation, opened with a first line that carries the order id
-  const first = await supabase.from("messages").insert({ customer_id: user.id, message: "🧾 ORDER · " + placed.item + " × " + placed.quantity + " · " + money(placed.total_amount) + (orderMsg ? "\n" + orderMsg : "") + " [order:" + placed.id + "]" });
+  const first = await supabase.from("messages").insert({ customer_id: user.id, message: "🧾 ORDER · " + orderLine(placed) + " · " + money(placed.total_amount) + (orderMsg ? "\n" + orderMsg : "") + " [order:" + placed.id + "]" });
   if (first.error) console.error(first.error);
   await loadMessages();
   openFulfil(placed, color);                                    // next step: delivery or meet up
@@ -786,7 +796,7 @@ const fulfilSheet = $("#fulfil-sheet");
 function openFulfil(order, color) {
   fulfilOrder = order;
   fulfilSheet.style.setProperty("--c", color || "var(--accent)");
-  $("#fulfil-sum").textContent = order.item + " × " + order.quantity + " · " + money(order.total_amount);
+  $("#fulfil-sum").textContent = orderLine(order) + " · " + money(order.total_amount);
   $("#fulfil-choices").hidden = false;
   $("#delivery-form").hidden = true;
   $("#delivery-text").value = "";
@@ -797,7 +807,7 @@ function closeFulfil() { fulfilSheet.hidden = true; fulfilOrder = null; }
 async function sendFulfil(kind, details) {
   const o = fulfilOrder; if (!o) return;
   const note = $("#fulfil-note"); note.textContent = "Sending…";
-  const head = (kind === "delivery" ? "📦 DELIVERY" : "🤝 MEET UP") + " · " + o.item + " × " + o.quantity + " · " + money(o.total_amount);
+  const head = (kind === "delivery" ? "📦 DELIVERY" : "🤝 MEET UP") + " · " + orderLine(o) + " · " + money(o.total_amount);
   const message = head + (details ? "\n" + details : "") + " [order:" + o.id + "]";
   const { error } = await supabase.from("messages").insert({ customer_id: user.id, message });
   if (error) { console.error(error); note.textContent = "Could not send. Please try again."; return; }
@@ -830,7 +840,7 @@ function renderThread() {
   const order = myOrders.find(o => String(o.id) === threadOrderId);
   if (!order) return;
   const thread = threadFor(order.id, myMessages), done = isDone(order, thread);
-  $("#thread-sum").textContent = order.item + " × " + order.quantity + " · " + money(order.total_amount);
+  $("#thread-sum").textContent = orderLine(order) + " · " + money(order.total_amount);
   $("#thread-status-line").innerHTML = done ? '<span class="status status-done">Done ✅</span>' : `<span class="status status-${cls(order.status)}">${statusLabel(order.status)}</span>`;
   $("#thread-choose").hidden = done || myChoice(thread);
   const bubbles = [];
@@ -840,7 +850,7 @@ function renderThread() {
       const mine = t.kind === "delivery" ? "📦 Delivery" + (t.body ? "\n" + t.body : "") : t.kind === "meetup" ? "🤝 Meet up requested" + (t.body ? "\n" + t.body : "") : t.body;
       bubbles.push(`<div class="bubble me">${safe(mine)}<small>${when(m.created_at)}</small></div>`);
     }
-    replyLines(m.reply).forEach(line => bubbles.push(`<div class="bubble them"><b>🕴️ Shadow</b>${lineHtml(line)}</div>`));
+    replyLines(m.reply).forEach(line => bubbles.push(`<div class="bubble them">${lineHtml(line)}</div>`));
   });
   if (done) bubbles.push('<div class="bubble sys">✅ Order complete</div>');
   const log = $("#thread-log"), atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40, keep = log.scrollTop;
@@ -920,7 +930,7 @@ function renderProfile() {
   $$("#pf-msg-tabs [data-ptab]").forEach(btn => btn.classList.toggle("on", btn.dataset.ptab === pfTab));
   const shown = pfTab === "history" ? history : openConvos;
   const chatRows = [...shown].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).slice(-40);   // oldest first, like a chat
-  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : bub("me", m.id, m.message, `${bodyHtml(m)}<small>${when(m.created_at)}</small>`)}${replyLines(m.reply).map(l => bub("them", m.id, l, `<b>🕴️ SHADOW</b>${lineHtml(l)}`)).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
+  $("#pf-msg-list").innerHTML = chatRows.length ? `<div class="chat">${chatRows.map(m => `${isDM(m) ? "" : bub("me", m.id, m.message, `${bodyHtml(m)}<small>${when(m.created_at)}</small>`)}${replyLines(m.reply).map(l => bub("them", m.id, l, `${lineHtml(l)}`)).join("")}`).join("")}</div>` : `<p class="pf-note">${pfTab === "history" ? "No past conversations." : "No open conversations."}</p>`;
   const live = pfTab !== "history";                     // an open conversation can be continued right here
   pfChatRows = chatRows; $("#pf-clear").hidden = pfTab !== "history" || !chatRows.length;
   $("#pf-msg-form").hidden = !live; $("#pf-to-bath").hidden = live; $("#pf-msg-note").hidden = live;
@@ -1201,8 +1211,8 @@ async function loadMessages() {
     const prev = seenReplies.get(key) || { lines: "", done: false };
     if (messagesLoaded) {
       if (lines && lines !== prev.lines && !(done && !t)) {
-        if (t) toast("The shadow replied about your order.", "alert", () => showOrder(t.orderId));
-        else toast("The shadow replied to your message.", "alert", () => openBath(m.id));
+        if (t) toast("You have a reply about your order.", "alert", () => showOrder(t.orderId));
+        else toast("You have a new reply.", "alert", () => openBath(m.id));
       }
       if (t && done && !prev.done) toast("Your order is complete ✅", "alert", () => showOrder(t.orderId));
     }
@@ -2047,7 +2057,7 @@ const FAQ = [
   ["What does a blinking red hologram mean? Or a missing one?", "Blinking red: it’s running low, but you can still order it. Gone: it’s sold out. In the order screen, a size marked OUT can’t be picked."],
   ["What do Confirmed, Declined, Waitlisted and Done mean?", "Confirmed: it’s accepted. Declined: it can’t be filled. Waitlisted: you’re in line, and I’ll tell you when it opens up. Done: it’s finished and moves to your History."],
   ["How do I change or add to my order?", "Open your profile, find the order under My Orders, and tap Conversation. Chat with me there until it’s marked Done."],
-  ["How do I message the shadow?", "Tap the BATHROOM door in the lounge. Your messages and my replies are in your profile too."],
+  ["How do I message you?", "Open your profile and tap Messages. You can write to me, send pictures and GIFs, and see my replies there."],
   ["Where do I see what I owe?", "In your profile, under Balance. It lists every charge and payment I’ve logged for you."],
   ["What is the memo board?", "Notices from the owner for everyone, like holiday hours. It’s in your profile, and a red dot shows when there’s a new one."],
   ["What is App Lock?", "A 6-digit PIN or swipe pattern that stays on your phone. With it, leaving the app locks it and you just enter your PIN to get back in. Without it, leaving the app signs you out. Set it in your profile under App Lock PIN."],

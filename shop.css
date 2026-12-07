@@ -558,3 +558,13 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 .reply-chip{display:flex;align-items:center;gap:8px;margin:8px 0 0;padding:6px 10px;border-radius:10px;border-left:3px solid #4aa8ff;background:rgba(74,168,255,.14);font-size:12px;color:#cfe6ff}
 .reply-chip[hidden]{display:none}.reply-chip span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reply-chip button{width:28px;height:28px;padding:0;border-radius:50%;background:transparent;border:1px solid rgba(255,255,255,.3);color:#fff;box-shadow:none}
+.herbal-hint{margin:0 0 8px}
+.herbal-box{margin:8px 0;padding:10px;border:1px solid rgba(255,255,255,.18);border-radius:14px;background:rgba(255,255,255,.04)}
+.herbal-box.on{border-color:var(--c,#ffd36a);box-shadow:0 0 14px color-mix(in srgb,var(--c,#ffd36a) 45%,transparent)}
+.herbal-box.gone{opacity:.5}
+.herbal-box h4{margin:0 0 6px;font-size:15px}
+.herbal-qty{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.herbal-sub{margin-top:6px;font-size:13px;text-align:right}
+.herbal-sum{margin:10px 0 4px;padding:10px;border-radius:12px;background:rgba(0,0,0,.35)}
+.herbal-sum h4{margin:0 0 6px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
+.herbal-sum div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}

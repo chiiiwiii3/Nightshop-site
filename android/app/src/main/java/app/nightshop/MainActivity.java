@@ -83,6 +83,9 @@ public class MainActivity extends Activity {
             }
             return "{\"native\":true,\"hidden\":" + hidden() + ",\"code\":\"" + prefs().getString("code", "") + "\",\"dialOk\":" + dialOk + ",\"dialOn\":" + dialOn + "}";
         }
+        @JavascriptInterface public void openBrowser(String url) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { }
+        }
         /** Dial-then-call: asks Android (one system screen) to let this app watch for the secret number. */
         @JavascriptInterface public void requestDialRole() {
             runOnUiThread(() -> {

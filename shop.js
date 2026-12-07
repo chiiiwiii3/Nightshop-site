@@ -394,6 +394,7 @@ root.innerHTML = `
               <input id="sh-name" maxlength="20" placeholder="Lu’s Lounge" autocomplete="off">
               <div class="sh-prev"><img id="sh-img" alt=""><b id="sh-label">Lu’s Lounge</b></div>
               <button type="button" class="pf-btn" id="sh-apply">Save disguise</button>
+              <button type="button" class="pf-btn" id="sh-go" hidden>➡ Take me there to add it to my home screen</button>
               <button type="button" class="ghost" id="sh-reset">Back to normal</button>
               <p class="pf-note" id="sh-note" aria-live="polite"></p>
               <h4 class="sh-h">Privacy on this phone</h4>
@@ -1086,10 +1087,13 @@ paintAvatars();
         else if (pick.mode === "pic") { if (!pick.i512) { note.textContent = "Pick a picture first."; return; } if (!name) { note.textContent = "Give the icon a name."; return; } dg.save(name, pick.i512, pick.i192); }
         else { if (!name) { note.textContent = "Type the new name you want under the icon."; return; } const k = dg.keepIcons(); dg.save(name, k.i512, k.i192, k.apple); }
       } catch (e) { note.textContent = e.message; return; }
+      $("#sh-go").hidden = Boolean(window.NightshopNative);
       const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-      note.textContent = (ios ? "Saved. Now delete the old icon, open this site in Safari, and tap Share → Add to Home Screen." : "Saved. Now remove the old icon, then in Chrome tap ⋮ → Add to Home screen (or Install app).")
+      note.textContent = (ios ? "Saved. Tap the button below. It opens Safari, where you tap Share → Add to Home Screen." : "Saved. Tap the button below. It opens Chrome, where you tap ⋮ → Add to Home screen (or Install app).")
         + (pick.mode === "none" ? (ios ? " On iPhone an invisible icon shows as a plain black square." : " The icon will look blank on most phones.") : " The new name and icon are used.");
     });
+    $("#sh-go").addEventListener("click", () => { if (!dg.read()) { $("#sh-note").textContent = "Save your disguise first."; return; } dg.goAdd(); });
+    if (dg.read() && !window.NightshopNative) $("#sh-go").hidden = false;
     $("#sh-reset").addEventListener("click", () => { dg.restore(); pick = { mode: "keep", name: "", i512: "", i192: "" }; $("#sh-name").value = ""; setMode("keep"); $("#sh-note").textContent = "Back to normal. To change the icon on your home screen, remove it and add the app again."; });
     setMode(pick.mode);
   }

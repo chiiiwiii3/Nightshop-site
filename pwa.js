@@ -206,6 +206,44 @@ document.addEventListener("click", e => {
   const blankIcon = size => draw(size, () => {});                        // fully transparent
   const keepIcons = () => ({ i512: abs("./icons/icon-512.png"), i192: abs("./icons/icon-192.png"), apple: abs("./icons/apple-touch-icon.png") });
   function save(name, i512, i192, apple) { try { localStorage.setItem(KEY, JSON.stringify({ name: String(name).trim().slice(0, 20), i512, i192, apple: apple || "" })); } catch { throw new Error("This phone won't let the app save that."); } apply(); }
-  window.nightshopDisguise = { read, apply, restore, save, PRESETS, presetIcon, fileIcon, blankIcon, keepIcons };
-  apply();
+  /* hand the chosen disguise to the browser: the page carries it in its address so a fresh browser tab (separate storage on iPhone) can show it */
+  const BLANK = "\u2800";
+  const small = src => new Promise(ok => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 180; c.getContext("2d").drawImage(i, 0, 0, 180, 180); ok(c.toDataURL("image/jpeg", 0.85)); }; i.onerror = () => ok(""); i.src = src; });
+  async function goAdd() {
+    const d = read(); if (!d) return false;
+    const mode = d.name === BLANK ? "none" : String(d.i512).startsWith("http") ? "keep" : "img";
+    const payload = { n: d.name, m: mode, i: mode === "img" ? await small(d.i192 || d.i512) : "" };
+    const url = new URL("./", location.href).href + "#dg=" + encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(payload)))));
+    if (!standalone()) { if (installEvent) { await openInstall(); } else { showAddSteps(d.name); } return true; }          // already in a browser
+    if (window.NightshopNative && window.NightshopNative.openBrowser) { window.NightshopNative.openBrowser(url); return true; }
+    const left = Date.now();
+    if (isIOS) location.href = "x-safari-" + url;
+    else location.href = "intent://" + url.replace(/^https?:\/\//, "") + "#Intent;scheme=https;package=com.android.chrome;end";
+    setTimeout(async () => {                                                                                         // still here: the phone refused, so hand over the link instead
+      if (document.hidden || Date.now() - left < 1200) return;
+      try { await navigator.clipboard.writeText(url); } catch { /* ignore */ }
+      alert("Link copied. Open " + (isIOS ? "Safari" : "Chrome") + ", paste it in the address bar, and follow the steps there.");
+    }, 1600);
+    return true;
+  }
+  function showAddSteps(name) {
+    const el = sheet(); const label = name === BLANK ? "your icon" : "“" + String(name).replace(/[<>&]/g, "") + "”";
+    el.querySelector(".install-steps").innerHTML = isIOS
+      ? '<ol class="small"><li>Tap the <b>Share</b> button (square with an arrow) at the bottom of Safari.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open ' + label + ' from your home screen. You can delete the old icon.</li></ol>'
+      : '<ol class="small"><li>Tap the browser menu <b>⋮</b> (top right).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Open ' + label + ' from your home screen. You can remove the old icon.</li></ol>';
+    el.hidden = false;
+  }
+  function receive() {                                                                                                // arriving from the app with a disguise in the address
+    const m = /^#dg=(.+)$/.exec(location.hash); if (!m) return;
+    try {
+      const d = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+      if (d.m === "none") save(BLANK, blankIcon(512), blankIcon(192), blankIcon(180));
+      else if (d.m === "keep") { const k = keepIcons(); save(d.n, k.i512, k.i192, k.apple); }
+      else if (d.i) save(d.n, d.i, d.i, d.i);
+      history.replaceState(null, "", location.pathname + location.search);
+      if (!standalone()) setTimeout(() => showAddSteps(d.n), 400);
+    } catch { /* bad link: ignore */ }
+  }
+  window.nightshopDisguise = { read, apply, restore, save, PRESETS, presetIcon, fileIcon, blankIcon, keepIcons, goAdd };
+  apply(); receive();
 })();

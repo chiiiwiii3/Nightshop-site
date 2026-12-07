@@ -396,6 +396,10 @@ root.innerHTML = `
               <button type="button" class="pf-btn" id="sh-apply">Save disguise</button>
               <button type="button" class="ghost" id="sh-reset">Back to normal</button>
               <p class="pf-note" id="sh-note" aria-live="polite"></p>
+              <h4 class="sh-h">Privacy on this phone</h4>
+              <label class="sh-toggle"><input type="checkbox" id="sh-blank"><span>Blank the app preview when I switch apps</span></label>
+              <label class="sh-toggle"><input type="checkbox" id="sh-amts"><span>Hide money amounts until I tap them</span></label>
+              <p class="pf-note">Both are off until you turn them on, and they only apply to this phone.</p>
               <h4 class="sh-h">Messages disappear</h4>
               <label class="sh-toggle"><input type="checkbox" id="sh-vanish"><span>Hide my messages 24 hours after they're sent</span></label>
               <p class="pf-note">Only your side is cleared, including your order chats. The shop keeps its own copy, and your orders and balance are not affected.</p>
@@ -1004,6 +1008,51 @@ $("#pf-clear").addEventListener("click", async () => {
 $("#pf-msg-tabs").addEventListener("click", event => { const btn = event.target.closest("[data-ptab]"); if (btn) { pfTab = btn.dataset.ptab; renderProfile(); } });
 paintAvatars();
 
+/* Shadow privacy options (per phone, opt-in): blank app-switcher preview, and money amounts hidden until tapped */
+{
+  const KEY = "lulounge-privacy";
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } };
+  const prefs = load();
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignore */ } };
+  // 1) the cover that hides the screen in the phone's recent-apps view
+  const cover = document.createElement("div"); cover.id = "privacy-cover"; cover.setAttribute("aria-hidden", "true"); cover.hidden = true; document.body.append(cover);
+  const covered = on => { cover.hidden = !(on && prefs.blank); };
+  document.addEventListener("visibilitychange", () => covered(document.hidden));
+  window.addEventListener("pagehide", () => covered(true));
+  window.addEventListener("blur", () => covered(true));
+  window.addEventListener("focus", () => covered(false));
+  window.addEventListener("pageshow", () => covered(false));
+  document.addEventListener("pointerdown", () => covered(false), true);
+  // 2) money amounts: wrapped in a span so they can be blurred; a tap shows one for a few seconds
+  const AMT = /\$\d[\d,]*(?:\.\d{2})?/g;
+  let wrapping = false, timer = 0;
+  function wrapAmounts() {
+    if (wrapping || !prefs.amts) return; wrapping = true;
+    try {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: n => {
+        const p = n.parentElement; if (!p || !n.nodeValue.includes("$")) return NodeFilter.FILTER_REJECT;
+        if (p.closest(".amt, script, style, textarea, input, #order-sheet, #privacy-cover")) return NodeFilter.FILTER_REJECT;
+        AMT.lastIndex = 0; return AMT.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT; } });
+      const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+      for (const n of nodes) {
+        const frag = document.createDocumentFragment(); let last = 0, m; AMT.lastIndex = 0; const t = n.nodeValue;
+        while ((m = AMT.exec(t))) { frag.append(t.slice(last, m.index)); const sp = document.createElement("span"); sp.className = "amt"; sp.textContent = m[0]; frag.append(sp); last = m.index + m[0].length; }
+        frag.append(t.slice(last)); n.replaceWith(frag);
+      }
+    } catch (e) { console.warn("amounts:", e && e.message); }
+    wrapping = false;
+  }
+  new MutationObserver(() => { if (!prefs.amts || wrapping) return; clearTimeout(timer); timer = setTimeout(wrapAmounts, 80); }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  document.addEventListener("click", event => {
+    const a = event.target.closest(".amt"); if (!a || !prefs.amts) return;
+    event.stopPropagation(); a.classList.add("show"); setTimeout(() => a.classList.remove("show"), 5000);
+  }, true);
+  const applyAmts = () => { document.body.classList.toggle("hide-amts", Boolean(prefs.amts)); if (prefs.amts) wrapAmounts(); };
+  applyAmts();
+  $("#sh-blank").checked = Boolean(prefs.blank); $("#sh-amts").checked = Boolean(prefs.amts);
+  $("#sh-blank").addEventListener("change", e => { prefs.blank = e.target.checked; save(); toast(prefs.blank ? "The preview will be blank when you switch apps." : "Preview back to normal."); });
+  $("#sh-amts").addEventListener("change", e => { prefs.amts = e.target.checked; save(); applyAmts(); toast(prefs.amts ? "Amounts are hidden. Tap one to see it." : "Amounts are visible."); });
+}
 /* Shadow settings: optional disguise + disappearing messages */
 {
   const dg = window.nightshopDisguise, presets = $("#sh-presets");

@@ -380,6 +380,23 @@ root.innerHTML = `
             </div>
             <button type="button" class="pf-row" data-pf="app"><span class="pf-ico">📲</span><span>App &amp; Alerts</span><i>›</i></button>
             <div class="pf-sub" id="pf-app" hidden><div id="app-panel"></div></div>
+            <button type="button" class="pf-row" data-pf="shadow"><span class="pf-ico">🕴️</span><span>Shadow<small>(Disguise &amp; privacy · optional)</small></span><i>›</i></button>
+            <div class="pf-sub" id="pf-shadow" hidden>
+              <h4 class="sh-h">Disguise the app icon</h4>
+              <p class="pf-note">Optional. Pick a name and picture for the icon on this phone's home screen. Nothing changes unless you save it.</p>
+              <div class="sh-presets" id="sh-presets"></div>
+              <input id="sh-name" maxlength="20" placeholder="Name under the icon" autocomplete="off">
+              <button type="button" class="pf-btn" id="sh-upload">🖼 Use my own picture</button><input type="file" id="sh-file" accept="image/*" hidden>
+              <div class="sh-prev"><img id="sh-img" alt=""><b id="sh-label">Lu’s Lounge</b></div>
+              <button type="button" class="pf-btn" id="sh-apply">Save disguise</button>
+              <button type="button" class="ghost" id="sh-reset">Back to normal</button>
+              <p class="pf-note" id="sh-note" aria-live="polite"></p>
+              <h4 class="sh-h">Messages disappear</h4>
+              <label class="sh-toggle"><input type="checkbox" id="sh-vanish"><span>Hide my messages 24 hours after they're sent</span></label>
+              <p class="pf-note">Only your side is cleared. The shop keeps its own copy. Order chats are never hidden.</p>
+              <h4 class="sh-h">Hide the icon &amp; secret dial code</h4>
+              <p class="pf-note">Android app only. Coming with the final Android app. iPhone can't do this.</p>
+            </div>
             <button type="button" class="pf-row" data-pf="out"><span class="pf-ico">🚪</span><span>Sign out</span><i>›</i></button>
             <button type="button" class="pf-row pf-del" data-pf="del" id="pf-del-row"><span class="pf-ico">🗑</span><span>Delete Account</span><i>›</i></button>
           </section>
@@ -973,7 +990,44 @@ $("#pf-clear").addEventListener("click", async () => {
 $("#pf-msg-tabs").addEventListener("click", event => { const btn = event.target.closest("[data-ptab]"); if (btn) { pfTab = btn.dataset.ptab; renderProfile(); } });
 paintAvatars();
 
-const SUBS = { pw: "#pf-pw", pin: "#pf-pin", app: "#pf-app", msg: "#pf-msg" };
+/* Shadow settings: optional disguise + disappearing messages */
+{
+  const dg = window.nightshopDisguise, presets = $("#sh-presets");
+  let pick = { name: "", i512: "", i192: "" };
+  const show = () => { $("#sh-img").src = pick.i192 || "./icons/icon-192.png"; $("#sh-label").textContent = pick.name || "Lu’s Lounge"; };
+  if (dg) {
+    const cur = dg.read(); if (cur) { pick = { name: cur.name, i512: cur.i512, i192: cur.i192 }; $("#sh-name").value = cur.name; }
+    presets.innerHTML = dg.PRESETS.map(p => `<button type="button" class="sh-preset" data-pre="${p.id}"><img src="${dg.presetIcon(p, 96)}" alt=""><span>${p.name}</span></button>`).join("");
+    presets.addEventListener("click", event => {
+      const b = event.target.closest("[data-pre]"); if (!b) return; const p = dg.PRESETS.find(x => x.id === b.dataset.pre);
+      pick = { name: p.name, i512: dg.presetIcon(p, 512), i192: dg.presetIcon(p, 192) }; $("#sh-name").value = p.name; $("#sh-note").textContent = ""; show();
+    });
+    $("#sh-upload").addEventListener("click", () => { $("#sh-file").value = ""; $("#sh-file").click(); });
+    $("#sh-file").addEventListener("change", async event => {
+      const f = event.target.files?.[0]; if (!f) return;
+      try { pick.i512 = await dg.fileIcon(f, 512); pick.i192 = await dg.fileIcon(f, 192); if (!$("#sh-name").value.trim()) $("#sh-name").value = "Photos"; pick.name = $("#sh-name").value.trim(); show(); } catch (e) { $("#sh-note").textContent = e.message; }
+    });
+    $("#sh-name").addEventListener("input", () => { pick.name = $("#sh-name").value; show(); });
+    $("#sh-apply").addEventListener("click", () => {
+      const note = $("#sh-note"); pick.name = $("#sh-name").value.trim();
+      if (!pick.i512) { note.textContent = "Pick a picture first."; return; } if (!pick.name) { note.textContent = "Give the icon a name."; return; }
+      try { dg.save(pick.name, pick.i512, pick.i192); } catch (e) { note.textContent = e.message; return; }
+      const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      note.textContent = ios ? "Saved. Now delete the old icon, open this site in Safari, and tap Share → Add to Home Screen. The new name and picture are used."
+        : "Saved. Now remove the old icon, then in Chrome tap ⋮ → Add to Home screen (or Install app). The new name and picture are used.";
+    });
+    $("#sh-reset").addEventListener("click", () => { dg.restore(); pick = { name: "", i512: "", i192: "" }; $("#sh-name").value = ""; show(); $("#sh-note").textContent = "Back to normal. To change the icon on your home screen, remove it and add the app again."; });
+  }
+  show();
+  $("#sh-vanish").addEventListener("change", async event => {
+    const on = event.target.checked, { error } = await supabase.rpc("set_my_disappear", { p_on: on });
+    if (error) { console.error(error); event.target.checked = !on; toast("Could not change that. Try again.", "alert"); return; }
+    disappearOn = on; lastExpire = 0;
+    if (on) await expireNow(); await loadMessages(); renderProfile();
+    toast(on ? "Your messages will now hide after 24 hours." : "Messages will stay.");
+  });
+}
+const SUBS = { pw: "#pf-pw", pin: "#pf-pin", app: "#pf-app", shadow: "#pf-shadow", msg: "#pf-msg" };
 profileSheet.addEventListener("click", async event => {
   const row = event.target.closest("[data-pf]"); if (!row) return;
   const key = row.dataset.pf;
@@ -1196,11 +1250,18 @@ async function markMyRead() {
   updateMsgDot();
   const { error } = await supabase.rpc("member_mark_read"); if (error) console.error(error);
 }
+let disappearOn = false;
+const expired = m => disappearOn && !parseTagged(m) && Date.now() - new Date(m.created_at) > 864e5 && (!m.replied_at || Date.now() - new Date(m.replied_at) > 864e5);
+let lastExpire = 0;
+async function expireNow() { if (!disappearOn || Date.now() - lastExpire < 60000) return; lastExpire = Date.now(); const { error } = await supabase.rpc("member_expire_messages"); if (error) console.error(error); }
+if (!isOwner) supabase.from("profiles").select("disappear_24h").eq("id", user.id).maybeSingle().then(({ data }) => { disappearOn = Boolean(data?.disappear_24h); const box = $("#sh-vanish"); if (box) box.checked = disappearOn; if (disappearOn) { expireNow(); loadMessages().then(renderProfile); } });
+setInterval(() => { if (disappearOn && !document.hidden) { expireNow(); loadMessages().then(renderProfile); } }, 120000);
 async function loadMessages() {
   const { data, error } = await supabase.from("messages").select("*").eq("customer_id", user.id).order("created_at", { ascending: false }).limit(600);
   const box = $("#message-history");
   if (error) { box.textContent = "Could not load messages."; return; }
-  myMessages = (data || []).filter(m => !m.member_hidden);
+  myMessages = (data || []).filter(m => !m.member_hidden && !expired(m));
+  expireNow();
   updateMsgDot();
   // order conversations live on the order; only plain messages show in the bathroom window
   const plain = myMessages.filter(m => !parseTagged(m) && !hiddenIds.has(String(m.id)) && !hasDone(m));   // a closed conversation disappears

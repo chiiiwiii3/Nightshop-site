@@ -157,3 +157,50 @@ document.addEventListener("click", e => {
   const r = card.getBoundingClientRect();
   if (e.clientX > r.right - 48 && e.clientY < r.top + 44) card.querySelector(".sheet-close")?.click();
 });
+
+/* ---------- Shadow: optional disguise for the home-screen icon (per phone; the member chooses it) ---------- */
+(() => {
+  const KEY = "lulounge-disguise";
+  const head = document.head, manifestLink = document.querySelector('link[rel="manifest"]');
+  const originalManifest = manifestLink ? manifestLink.getAttribute("href") : "";
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
+  const setLink = (rel, href, sizes) => {
+    document.querySelectorAll(`link[rel="${rel}"]`).forEach(l => l.remove());
+    const l = document.createElement("link"); l.rel = rel; l.href = href; if (sizes) l.sizes = sizes; head.append(l);
+  };
+  const setMeta = (name, content) => { let m = document.querySelector(`meta[name="${name}"]`); if (!m) { m = document.createElement("meta"); m.name = name; head.append(m); } m.content = content; };
+  function apply() {
+    const d = read(); if (!d || !d.name || !d.i512) return;
+    document.title = d.name;
+    setMeta("apple-mobile-web-app-title", d.name);
+    setLink("apple-touch-icon", d.i192 || d.i512); setLink("icon", d.i192 || d.i512);
+    const base = new URL("./", location.href).href;
+    const manifest = { id: base, name: d.name, short_name: d.name.slice(0, 12), start_url: base, scope: base, display: "standalone", orientation: "portrait", background_color: "#05070d", theme_color: "#080b19",
+      icons: [{ src: d.i192, sizes: "192x192", type: "image/png", purpose: "any" }, { src: d.i512, sizes: "512x512", type: "image/png", purpose: "any" }] };
+    if (manifestLink) manifestLink.href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" }));
+  }
+  function restore() {
+    try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+    document.title = "Lu’s Lounge"; setMeta("apple-mobile-web-app-title", "Lu’s Lounge");
+    setLink("apple-touch-icon", "./icons/apple-touch-icon.png"); setLink("icon", "./icons/icon-192.png");
+    if (manifestLink) manifestLink.href = originalManifest;
+  }
+  const PRESETS = [
+    { id: "calc", name: "Calculator", glyph: "🧮", bg: "#2b2b30" }, { id: "notes", name: "Notes", glyph: "📝", bg: "#f2c94c" },
+    { id: "weather", name: "Weather", glyph: "⛅", bg: "#3a8dde" }, { id: "clock", name: "Clock", glyph: "🕐", bg: "#111114" },
+    { id: "cal", name: "Calendar", glyph: "📅", bg: "#e5484d" }, { id: "music", name: "Music", glyph: "🎵", bg: "#c2379b" }
+  ];
+  function draw(size, paint) { const c = document.createElement("canvas"); c.width = c.height = size; const x = c.getContext("2d"); paint(x, size); return c.toDataURL("image/png"); }
+  const presetIcon = (p, size) => draw(size, (x, s) => { x.fillStyle = p.bg; x.fillRect(0, 0, s, s); x.font = Math.round(s * 0.58) + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(p.glyph, s / 2, s * 0.54); });
+  async function fileIcon(file, size) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("That picture can't be read.")); i.src = url; });
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      return draw(size, (x, s) => x.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, s, s));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function save(name, i512, i192) { try { localStorage.setItem(KEY, JSON.stringify({ name: String(name).trim().slice(0, 20), i512, i192 })); } catch { throw new Error("This phone won't let the app save that."); } apply(); }
+  window.nightshopDisguise = { read, apply, restore, save, PRESETS, presetIcon, fileIcon };
+  apply();
+})();

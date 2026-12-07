@@ -568,3 +568,10 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 .herbal-sum{margin:10px 0 4px;padding:10px;border-radius:12px;background:rgba(0,0,0,.35)}
 .herbal-sum h4{margin:0 0 6px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
 .herbal-sum div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+.sh-h{margin:14px 0 4px;font-size:14px;color:#ffd36a;letter-spacing:.04em}
+.sh-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.sh-preset{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18);color:#fff;font-size:12px}
+.sh-preset img{width:48px;height:48px;border-radius:12px}
+#sh-name{width:100%;box-sizing:border-box;margin:6px 0}
+.sh-prev{display:flex;align-items:center;gap:10px;margin:8px 0}.sh-prev img{width:56px;height:56px;border-radius:14px;background:#000}
+.sh-toggle{display:flex;align-items:center;gap:10px;margin:6px 0}.sh-toggle input{width:22px;height:22px}

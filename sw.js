@@ -1,5 +1,5 @@
 /* Lu’s Lounge service worker: makes the app installable, loads fast, and shows lock-screen alerts. */
-const CACHE = "nightshop-shell-78";
+const CACHE = "nightshop-shell-79";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {

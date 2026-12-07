@@ -333,27 +333,27 @@ root.innerHTML = `
     <div class="sheet-card pf-card" role="dialog" aria-modal="true" aria-label="Your profile">
       <button type="button" class="sheet-close" id="profile-close" aria-label="Close profile">✕</button>
       ${ownerTabsMarkup}
-      <div class="pf-pane" data-pane="me"><div class="pf-grid">
+      <div class="pf-pane" data-pane="me"><div class="pf-grid" id="pf-grid" data-screen="home">
         <div class="pf-left">
-          <section class="pf-box pf-me">
+          <section class="pf-box pf-me" data-s="home">
             <div class="pf-avatar" id="pf-avatar"></div>
             <div class="pf-name" id="pf-name"></div>
             <button type="button" class="pf-btn" id="pf-photo">📷 Add Profile Photo</button>
             <input type="file" id="pf-file" accept="image/*" hidden>
           </section>
-          <section class="pf-box pf-memo" id="pf-memo-box" hidden>
+          <section class="pf-box pf-memo" id="pf-memo-box" data-s="home" hidden>
             <h3><span class="pf-ico">📌</span> Memo board</h3>
             <div id="pf-memos" class="pf-memos"></div>
           </section>
-          <section class="pf-box pf-balance" id="pf-balance-box">
+          <section class="pf-box pf-balance" id="pf-balance-box" data-s="home">
             <h3>Balance</h3>
             <div class="pf-money"><span class="pf-coin">$</span><div><b id="pf-due">$0.00</b><small id="pf-due-note">No Balance Due</small></div></div>
             <div id="pf-ledger" class="pf-ledger"></div>
           </section>
-          <button type="button" class="pf-btn pf-close" id="pf-close2">✕ Close Profile</button>
+          <button type="button" class="pf-btn pf-close" id="pf-close2" hidden>✕ Close Profile</button>
         </div>
         <div class="pf-right">
-          <section class="pf-box pf-settings">
+          <section class="pf-box pf-settings" data-s="settings">
             <h3><span class="pf-ico">⚙</span> Settings</h3>
             <button type="button" class="pf-row" data-pf="pw"><span class="pf-ico">🔒</span><span>Change Password</span><i>›</i></button>
             <form class="pf-sub" id="pf-pw" hidden autocomplete="off">
@@ -421,8 +421,8 @@ root.innerHTML = `
             <button type="button" class="pf-row" data-pf="out"><span class="pf-ico">🚪</span><span>Sign out</span><i>›</i></button>
             <button type="button" class="pf-row pf-del" data-pf="del" id="pf-del-row"><span class="pf-ico">🗑</span><span>Delete Account</span><i>›</i></button>
           </section>
-          <section class="pf-box pf-messages" id="pf-msg-box">
-            <h3><span class="pf-ico">💬</span> Messages</h3>
+          <section class="pf-box pf-messages" id="pf-msg-box" data-s="msgs">
+            <div class="chat-head"><span class="chat-ava" aria-hidden="true">💬</span><div><b>Messages</b><small>Lu’s Lounge</small></div></div>
             <button type="button" class="pf-row pf-from" data-pf="msg"><span style="font-size:26px;margin-right:12px" aria-hidden="true">💬</span><span>Messages<small>Tap to open your conversation</small></span><i>›</i></button>
             <div class="pf-sub" id="pf-msg" hidden>
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
@@ -434,13 +434,19 @@ root.innerHTML = `
               <button type="button" class="pf-btn" id="pf-to-bath" hidden>🚪 See Shadowman</button>
             </div>
           </section>
-          <section class="pf-box pf-myorders">
+          <section class="pf-box pf-myorders" data-s="orders">
             <h3><span class="pf-ico">🧾</span> My Orders</h3>
             ${tabsMarkup("my-tabs", "Orders", "History")}
             <div id="order-history" class="stack">Loading…</div>
           </section>
         </div>
-      </div></div>
+      </div>
+      <nav class="pf-nav" id="pf-nav" aria-label="Profile sections">
+        <button type="button" data-screen="home" class="on"><i aria-hidden="true">🏠</i><span>Home</span></button>
+        <button type="button" data-screen="orders"><i aria-hidden="true">🧾</i><span>Orders</span></button>
+        <button type="button" data-screen="msgs"><i aria-hidden="true">💬</i><span>Messages</span></button>
+        <button type="button" data-screen="settings"><i aria-hidden="true">⚙️</i><span>Settings</span></button>
+      </nav></div>
       ${ownerPanes}
     </div>
   </div>
@@ -984,13 +990,25 @@ function setPfPane(name) {
   $$(".pf-pane").forEach(p => { p.hidden = p.dataset.pane !== name; });
   $$("#pf-top [data-pane]").forEach(b => b.classList.toggle("on", b.dataset.pane === name));
 }
-function openProfile(pane = "me") {
-  Promise.all([loadOrders(), loadMessages(), loadLedger()]).finally(() => { renderProfile(); markMemosSeen(); markMyRead(); });
+let pfScreen = "home";
+function setPfScreen(name) {
+  pfScreen = name;
+  $("#pf-grid").dataset.screen = name;
+  $$("#pf-nav [data-screen]").forEach(b => b.classList.toggle("on", b.dataset.screen === name));
+  const g = $("#pf-grid"); if (g) g.scrollTop = 0;
+  if (name === "msgs" && !isOwner) { $("#pf-msg").hidden = false; setTimeout(() => { const l = $("#pf-msg-list"); if (l) l.scrollTop = l.scrollHeight; }, 60); markMyRead(); }
+}
+$("#pf-nav").addEventListener("click", event => { const b = event.target.closest("[data-screen]"); if (b) setPfScreen(b.dataset.screen); });
+if (isOwner) { $('#pf-nav [data-screen="msgs"]').hidden = true; $('#pf-nav [data-screen="orders"]').hidden = true; }
+new MutationObserver(() => { const l = $("#pf-msg-list"); if (pfScreen === "msgs" && l) l.scrollTop = l.scrollHeight; }).observe($("#pf-msg-list"), { childList: true, subtree: true });
+function openProfile(pane = "me", screen = "home") {
+  Promise.all([loadOrders(), loadMessages(), loadLedger()]).finally(() => { renderProfile(); markMemosSeen(); if (pfScreen === "msgs") markMyRead(); });
   renderProfile();
   Object.values(SUBS).forEach(sel => { $(sel).hidden = true; });
   if (!isOwner) $("#pf-msg").hidden = false;               // the conversations are open as soon as the profile opens
   setPfPane(isOwner ? pane : "me");
   profileSheet.hidden = false;
+  setPfScreen(isOwner && screen === "msgs" ? "home" : screen);
 }
 $("#open-profile").addEventListener("click", () => openProfile());
 $("#pf-top")?.addEventListener("click", event => { const b = event.target.closest("[data-pane]"); if (b) setPfPane(b.dataset.pane); });
@@ -1345,12 +1363,12 @@ async function loadOrders() {
 
 const seenReplies = new Map();
 let messagesLoaded = false;
-function openBath() { bathSheet.hidden = true; openProfile(); setTimeout(() => { const box = $("#pf-msg"); if (box) { box.hidden = false; const l = $("#pf-msg-list"); if (l) l.scrollTop = l.scrollHeight; } }, 200); }
+function openBath() { bathSheet.hidden = true; openProfile("me", "msgs"); setTimeout(() => { const box = $("#pf-msg"); if (box) { box.hidden = false; const l = $("#pf-msg-list"); if (l) l.scrollTop = l.scrollHeight; } }, 200); }
 let pfChatRows = [];
 function updateMsgDot() {                                          // a reply you have not looked at yet
   if (isOwner) return false;
   const unread = myMessages.some(m => replyLines(m.reply).length && !hiddenIds.has(String(m.id)) && (!m.member_read_at || (m.replied_at && new Date(m.replied_at) > new Date(m.member_read_at))));
-  $$("#open-profile, .spot-profile").forEach(el => el.classList.toggle("has-msg", unread));
+  $$("#open-profile, .spot-profile, #pf-nav [data-screen=\"msgs\"]").forEach(el => el.classList.toggle("has-msg", unread));
   return unread;
 }
 async function markMyRead() {
@@ -1373,6 +1391,7 @@ async function loadMessages() {
   myMessages = (data || []).filter(m => !m.member_hidden && !expired(m));
   expireNow();
   updateMsgDot();
+  if (typeof pfScreen !== "undefined" && !profileSheet.hidden && pfScreen === "msgs") markMyRead();
   // order conversations live on the order; only plain messages show in the bathroom window
   const plain = myMessages.filter(m => !parseTagged(m) && !hiddenIds.has(String(m.id)) && !hasDone(m));   // a closed conversation disappears
   box.innerHTML = plain.slice(0, 20).map(m => `<div class="row-card msg" data-msg-row="${safe(m.id)}"><div>${isDM(m) ? "" : `<b>You</b><small>${bodyHtml(m)}</small>`}${replyLines(m.reply).length ? `<div class="reply">🕴️ ${safe(replyLines(m.reply).join("\n"))}</div>` : ""}</div><button type="button" class="mini-del" data-del="${safe(m.id)}" aria-label="Delete this message">🗑</button></div>`).join("");

@@ -169,8 +169,10 @@ document.addEventListener("click", e => {
     const l = document.createElement("link"); l.rel = rel; l.href = href; if (sizes) l.sizes = sizes; head.append(l);
   };
   const setMeta = (name, content) => { let m = document.querySelector(`meta[name="${name}"]`); if (!m) { m = document.createElement("meta"); m.name = name; head.append(m); } m.content = content; };
+  const tellWorker = name => { try { caches.open("nightshop-prefs").then(c => c.put("/alert-name", new Response(name || ""))); } catch { /* ignore */ } };   // the alert uses this name
   function apply() {
-    const d = read(); if (!d || !d.name || !d.i512) return;
+    const d = read(); tellWorker(d && d.name ? d.name : "");
+    if (!d || !d.name || !d.i512) return;
     document.title = d.name;
     setMeta("apple-mobile-web-app-title", d.name);
     setLink("apple-touch-icon", d.apple || d.i192 || d.i512); setLink("icon", d.i192 || d.i512);

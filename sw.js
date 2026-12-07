@@ -1,5 +1,5 @@
 /* Lu’s Lounge service worker: makes the app installable, loads fast, and shows lock-screen alerts. */
-const CACHE = "nightshop-shell-74";
+const CACHE = "nightshop-shell-75";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
@@ -28,13 +28,16 @@ self.addEventListener("fetch", event => {
 self.addEventListener("push", event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { body: event.data && event.data.text() }; }
-  const title = data.title || "Lu’s Lounge";
+  const title0 = data.title || "Lu’s Lounge";
   event.waitUntil((async () => {
     // if the app is open on screen the in-app alert is enough: don't leave a notification behind to count on the icon
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     if (wins.some(c => c.visibilityState === "visible")) return;
+    // like any ordinary app: just the app's name (the member's disguise name if they chose one), no text
+    let title = title0;
+    try { const hit = await (await caches.open("nightshop-prefs")).match("/alert-name"); const n = hit ? (await hit.text()).trim() : ""; if (n) title = n; } catch (e) { /* default name */ }
     await self.registration.showNotification(title, {
-    body: data.body || "You have a new alert.",
+    body: "",
     icon: "icons/icon-192.png",
     badge: "icons/badge-72.png",
     tag: data.tag || "nightshop",

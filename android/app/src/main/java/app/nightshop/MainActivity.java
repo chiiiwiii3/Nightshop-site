@@ -1,7 +1,10 @@
 package app.nightshop;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.CookieManager;
@@ -9,6 +12,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
@@ -30,6 +34,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         CookieManager.getInstance().setAcceptCookie(true);
+        web.addJavascriptInterface(new Native(), "NightshopNative");
         final String host = Uri.parse(SITE).getHost();
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -55,6 +60,27 @@ public class MainActivity extends Activity {
             }
         });
         if (state != null) web.restoreState(state); else web.loadUrl(SITE);
+    }
+
+    /** Small bridge so the Shadow settings page can hide the icon and set the dial code. Only our own site is ever loaded here. */
+    private class Native {
+        private SharedPreferences prefs() { return getSharedPreferences("shadow", MODE_PRIVATE); }
+        private ComponentName alias() { return new ComponentName(MainActivity.this, "app.nightshop.LauncherAlias"); }
+        private boolean hidden() { return getPackageManager().getComponentEnabledSetting(alias()) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED; }
+        @JavascriptInterface public String state() {
+            return "{\"native\":true,\"hidden\":" + hidden() + ",\"code\":\"" + prefs().getString("code", "") + "\"}";
+        }
+        @JavascriptInterface public boolean setCode(String code) {
+            if (code == null || !code.matches("[0-9]{3,8}")) return false;
+            prefs().edit().putString("code", code).apply();
+            return true;
+        }
+        @JavascriptInterface public boolean setIconHidden(boolean hide) {
+            if (hide && prefs().getString("code", "").isEmpty()) return false;   // never hide the icon unless there is a way back in
+            getPackageManager().setComponentEnabledSetting(alias(),
+                hide ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+            return true;
+        }
     }
 
     @Override

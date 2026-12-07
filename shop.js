@@ -400,7 +400,14 @@ root.innerHTML = `
               <label class="sh-toggle"><input type="checkbox" id="sh-vanish"><span>Hide my messages 24 hours after they're sent</span></label>
               <p class="pf-note">Only your side is cleared, including your order chats. The shop keeps its own copy, and your orders and balance are not affected.</p>
               <h4 class="sh-h">Hide the icon &amp; secret dial code</h4>
-              <p class="pf-note">Android app only. Coming with the final Android app. iPhone can't do this.</p>
+              <div id="sh-native" hidden>
+                <p class="pf-note">Choose a short secret number. Dial <b id="sh-dialfmt">*#*#___#*#*</b> in your phone's dialer to open the app, even when its icon is hidden.</p>
+                <input id="sh-code" inputmode="numeric" maxlength="8" placeholder="Your secret number (3–8 digits)" autocomplete="off">
+                <button type="button" class="pf-btn" id="sh-code-save">Save my number</button>
+                <label class="sh-toggle"><input type="checkbox" id="sh-hide"><span>Hide the app icon on this phone</span></label>
+                <p class="pf-note" id="sh-native-note" aria-live="polite"></p>
+              </div>
+              <p class="pf-note" id="sh-native-off">Android app only. iPhone can't hide the icon or use a dial code.</p>
             </div>
             <button type="button" class="pf-row" data-pf="out"><span class="pf-ico">🚪</span><span>Sign out</span><i>›</i></button>
             <button type="button" class="pf-row pf-del" data-pf="del" id="pf-del-row"><span class="pf-ico">🗑</span><span>Delete Account</span><i>›</i></button>
@@ -1036,6 +1043,26 @@ paintAvatars();
     setMode(pick.mode);
   }
   show();
+  const nat = window.NightshopNative;                              // only exists inside the Android app
+  if (nat) {
+    $("#sh-native").hidden = false; $("#sh-native-off").hidden = true;
+    const st = () => { try { return JSON.parse(nat.state()); } catch { return { code: "", hidden: false }; } };
+    const refresh = () => { const s = st(); $("#sh-code").value = s.code; $("#sh-hide").checked = s.hidden; $("#sh-dialfmt").textContent = "*#*#" + (s.code || "___") + "#*#*"; };
+    refresh();
+    $("#sh-code-save").addEventListener("click", () => {
+      const note = $("#sh-native-note"), code = $("#sh-code").value.trim();
+      if (!/^[0-9]{3,8}$/.test(code)) { note.textContent = "Use 3 to 8 digits, numbers only."; return; }
+      note.textContent = nat.setCode(code) ? "Saved. Dial *#*#" + code + "#*#* to open the app. Try it before hiding the icon." : "That number can't be used.";
+      refresh();
+    });
+    $("#sh-hide").addEventListener("change", async event => {
+      const note = $("#sh-native-note"), want = event.target.checked;
+      if (want && !st().code) { event.target.checked = false; note.textContent = "Save your secret number first, so you can get back in."; return; }
+      if (want && !(await ask("Hide the app icon? To open the app you'll dial *#*#" + st().code + "#*#* in your phone's dialer. Make sure you remember it, and test it first.", "Hide it"))) { event.target.checked = false; return; }
+      if (!nat.setIconHidden(want)) { event.target.checked = !want; note.textContent = "Could not change that."; return; }
+      note.textContent = want ? "The icon is hidden. Dial *#*#" + st().code + "#*#* to open the app. It may take a moment to disappear from your home screen." : "The icon is back.";
+    });
+  }
   $("#sh-vanish").addEventListener("change", async event => {
     const on = event.target.checked, { error } = await supabase.rpc("set_my_disappear", { p_on: on });
     if (error) { console.error(error); event.target.checked = !on; toast("Could not change that. Try again.", "alert"); return; }

@@ -1,5 +1,6 @@
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase-client.js";
 import { checkDevice } from "./device.js";
+import { initCalls } from "./calls.js";
 
 const root = document.querySelector("#shop-app");
 const { data: { user } } = await supabase.auth.getUser();
@@ -38,6 +39,8 @@ const isOwner = Boolean(profile.is_owner);
 /* ---------- helpers ---------- */
 const $ = selector => root.querySelector(selector);
 const $$ = selector => [...root.querySelectorAll(selector)];
+const calls = initCalls({ supabase, me: user, isOwner, toast,
+  nameOf: async id => { const { data } = await supabase.from("profiles").select("display_name,username").eq("id", id).maybeSingle(); return data?.display_name || data?.username || "A member"; } });
 const safe = value => { const el = document.createElement("span"); el.textContent = value ?? ""; return el.innerHTML; };
 const money = value => "$" + Number(value || 0).toFixed(2);
 const when = value => new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -254,6 +257,7 @@ root.innerHTML = `
       <h2 id="ms-name"></h2>
       <p class="muted small" id="ms-sub"></p>
       <p id="ms-balance" class="ms-balance"></p>
+      <div class="ms-calls"><button type="button" class="ghost" id="ms-call-voice">📞 Call</button><button type="button" class="ghost" id="ms-call-video">🎥 Video call</button></div>
       <div class="tabs" id="ms-tabs"><button type="button" data-mstab="profile" class="on">👤 Profile</button><button type="button" data-mstab="msgs">💬 Messages <span class="count" id="ms-msg-count">0</span></button></div>
       <div id="ms-pane-profile">
         <h3 class="ms-h">RECENT ORDERS</h3>
@@ -422,7 +426,7 @@ root.innerHTML = `
             <button type="button" class="pf-row pf-del" data-pf="del" id="pf-del-row"><span class="pf-ico">🗑</span><span>Delete Account</span><i>›</i></button>
           </section>
           <section class="pf-box pf-messages" id="pf-msg-box" data-s="msgs">
-            <div class="chat-head"><span class="chat-ava" aria-hidden="true">💬</span><div><b>Messages</b><small>Lu’s Lounge</small></div></div>
+            <div class="chat-head"><span class="chat-ava" aria-hidden="true">💬</span><div><b>Messages</b><small>Lu’s Lounge</small></div><div class="chat-calls"><button type="button" id="pf-call-voice" aria-label="Voice call">📞</button><button type="button" id="pf-call-video" aria-label="Video call">🎥</button></div></div>
             <button type="button" class="pf-row pf-from" data-pf="msg"><span style="font-size:26px;margin-right:12px" aria-hidden="true">💬</span><span>Messages<small>Tap to open your conversation</small></span><i>›</i></button>
             <div class="pf-sub" id="pf-msg" hidden>
               <div class="tabs pf-tabs" id="pf-msg-tabs"><button type="button" data-ptab="open" class="on">Open <span class="count" id="pf-count-open">0</span></button><button type="button" data-ptab="history">History <span class="count" id="pf-count-history">0</span></button></div>
@@ -998,6 +1002,8 @@ function setPfScreen(name) {
   const g = $("#pf-grid"); if (g) g.scrollTop = 0;
   if (name === "msgs" && !isOwner) { $("#pf-msg").hidden = false; setTimeout(() => { const l = $("#pf-msg-list"); if (l) l.scrollTop = l.scrollHeight; }, 60); markMyRead(); }
 }
+$("#pf-call-voice").addEventListener("click", () => calls.start(user.id, "voice", "Lu’s Lounge"));
+$("#pf-call-video").addEventListener("click", () => calls.start(user.id, "video", "Lu’s Lounge"));
 $("#pf-nav").addEventListener("click", event => { const b = event.target.closest("[data-screen]"); if (b) setPfScreen(b.dataset.screen); });
 if (isOwner) { $('#pf-nav [data-screen="msgs"]').hidden = true; $('#pf-nav [data-screen="orders"]').hidden = true; }
 new MutationObserver(() => { const l = $("#pf-msg-list"); if (pfScreen === "msgs" && l) l.scrollTop = l.scrollHeight; }).observe($("#pf-msg-list"), { childList: true, subtree: true });
@@ -1697,6 +1703,8 @@ if (isOwner) {
     else if (b.dataset.msAct === "old") deleteMemberMessages(mine.filter(m => Date.now() - new Date(m.created_at) > 30 * 864e5), "Delete messages older than 30 days");
     else deleteMemberMessages(mine, "Clear every message with this member");
   });
+  $("#ms-call-voice").addEventListener("click", () => { if (openMemberId) calls.start(openMemberId, "voice", $("#ms-name").textContent); });
+  $("#ms-call-video").addEventListener("click", () => { if (openMemberId) calls.start(openMemberId, "video", $("#ms-name").textContent); });
   $("#ms-tabs").addEventListener("click", event => { const b = event.target.closest("[data-mstab]"); if (b) setMsTab(b.dataset.mstab); });
   function openMember(id, tab = "profile") { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; setMsTab(tab); }
   $("#mem-list").addEventListener("click", event => { const row = event.target.closest("[data-member]"); if (row) openMember(row.dataset.member); });

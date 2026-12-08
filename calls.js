@@ -4,7 +4,7 @@ const ICE = { iceServers: [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
   { urls: ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443", "turns:openrelay.metered.ca:443?transport=tcp"], username: "openrelayproject", credential: "openrelayproject" }   // free public relay; swap for your own later
 ] };
-const RING_MS = 45000, FRESH_MS = 50000;
+const RING_MS = 55000, FRESH_MS = 58000;
 
 export function initCalls({ supabase, me, isOwner, nameOf, toast }) {
   const mySide = isOwner ? "owner" : "member";
@@ -154,7 +154,7 @@ export function initCalls({ supabase, me, isOwner, nameOf, toast }) {
   $("#call-mute").addEventListener("click", () => { if (!cur || !cur.stream) return; const t = cur.stream.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; $("#call-mute").textContent = t.enabled ? "🎙️" : "🔇"; });
   $("#call-cam").addEventListener("click", () => { if (!cur || !cur.stream) return; const t = cur.stream.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; $("#call-cam").textContent = t.enabled ? "📷" : "🚫"; local.hidden = !t.enabled; });
 
-  setInterval(checkIncoming, 3000); setTimeout(checkIncoming, 800);
+  setInterval(checkIncoming, 1500); setTimeout(checkIncoming, 600);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkIncoming(); });
   window.addEventListener("beforeunload", () => finish("ended"));
   return { start, busy: () => Boolean(cur) };

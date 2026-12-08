@@ -15,7 +15,8 @@ const tagOf = (m) => { const h = TAG.exec(String(m?.message || "")); return h ? 
 export function plan(table, type, rec, old) {
   const out = [];
   const GENERIC = "Go to the lounge";                                    // every alert says the same thing: nothing private on a lock screen
-  const push = (to, body, go, tag) => out.push({ to, payload: { title: "Lu’s Lounge", body: GENERIC, go, tag } });
+  const push = (to, body, go, tag, call) => out.push({ to, ttl: call ? 60 : 3600, payload: { title: "Lu’s Lounge", body: GENERIC, go, tag, call: Boolean(call) } });
+  const CALL = /^(📞 Voice call|🎥 Video call)$/;                        // a call alert: stays on screen, vibrates, and is dropped after a minute
   if (!rec) return out;
   if (table === "orders") {
     if (type === "INSERT") push("owners", "New order 🛎️", "o-order:" + rec.id, "order-" + rec.id);
@@ -29,9 +30,9 @@ export function plan(table, type, rec, old) {
   if (table === "messages") {
     const orderId = tagOf(rec);
     if (type === "INSERT") {
-      if (String(rec.message).startsWith("📣DM")) { if (rec.customer_id) push(rec.customer_id, "", "msg:" + rec.id, "dm-" + rec.id); }   // the owner wrote to this member first
+      if (String(rec.message).startsWith("📣DM")) { if (rec.customer_id) push(rec.customer_id, "", "msg:" + rec.id, CALL.test(String(rec.reply || "").trim()) ? "call" : "dm-" + rec.id, CALL.test(String(rec.reply || "").trim())); }   // the owner wrote to this member first
       else if (orderId) { if (!String(rec.message).startsWith("🧾")) push("owners", "New note on an order", "o-order:" + orderId, "thread-" + orderId); }
-      else push("owners", "New message 💬", "o-msg:" + rec.id, "msg-" + rec.id);
+      else push("owners", "New message 💬", "o-msg:" + rec.id, CALL.test(String(rec.message).trim()) ? "call" : "msg-" + rec.id, CALL.test(String(rec.message).trim()));
     }
     if (type === "UPDATE" && old && rec.customer_id) {
       const before = lines(old.reply).join("\n"), after = lines(rec.reply).join("\n");
@@ -65,7 +66,7 @@ export async function handle(req, env, makeClient, sender) {
     const { data: subs } = await db.from("push_subscriptions").select("endpoint,p256dh_key,auth_key").in("user_id", ids);
     for (const s of subs || []) {
       try {
-        await sender({ endpoint: s.endpoint, keys: { p256dh: s.p256dh_key, auth: s.auth_key } }, JSON.stringify(job.payload));
+        await sender({ endpoint: s.endpoint, keys: { p256dh: s.p256dh_key, auth: s.auth_key } }, JSON.stringify(job.payload), job.ttl);
         sent++;
       } catch (e) {
         if (e && (e.statusCode === 404 || e.statusCode === 410)) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
@@ -81,5 +82,5 @@ if (typeof Deno !== "undefined" && Deno.serve && !globalThis.__NIGHTSHOP_TEST) {
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") || "mailto:owner@example.com", Deno.env.get("VAPID_PUBLIC_KEY"), Deno.env.get("VAPID_PRIVATE_KEY"));
   Deno.serve((req) => handle(req, env,
     () => createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")),
-    (sub, payload) => webpush.sendNotification(sub, payload, { TTL: 3600, urgency: "high" })));
+    (sub, payload, ttl) => webpush.sendNotification(sub, payload, { TTL: ttl || 3600, urgency: "high" })));
 }

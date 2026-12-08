@@ -1,5 +1,5 @@
 /* Lu’s Lounge service worker: makes the app installable, loads fast, and shows lock-screen alerts. */
-const CACHE = "nightshop-shell-80";
+const CACHE = "nightshop-shell-81";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
@@ -42,6 +42,8 @@ self.addEventListener("push", event => {
     badge: "icons/badge-72.png",
     tag: data.tag || "nightshop",
     renotify: true,
+    requireInteraction: Boolean(data.call),                             // an incoming call stays up until it is tapped
+    vibrate: data.call ? [600, 250, 600, 250, 600, 250, 600] : undefined,
     data: { go: data.go || "" }
     });
   })());

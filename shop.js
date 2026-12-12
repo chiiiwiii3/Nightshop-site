@@ -263,7 +263,7 @@ root.innerHTML = `
         <h3 class="ms-h">RECENT ORDERS</h3>
         <div id="ms-orders" class="pf-ledger"></div>
       </div>
-      <div id="ms-pane-msgs" hidden><div class="ms-tools"><button type="button" class="ghost" data-ms-act="done">✅ Close open messages</button><button type="button" class="ghost" data-ms-act="old">🗑 Delete older than 30 days</button><button type="button" class="ghost" data-ms-act="all">🗑 Clear all messages</button></div><div id="ms-chat"></div></div>
+      <div id="ms-pane-msgs" hidden><div class="ms-tools"><button type="button" class="ghost" data-ms-act="done">✅ Close open messages</button><button type="button" class="ghost" data-ms-act="old">🗑 Clear older than 30 days</button><button type="button" class="ghost" data-ms-act="all">🗑 Clear all messages (their side)</button></div><div id="ms-chat"></div></div>
       </div>
       <div class="ms-foot" hidden>
       <div class="reply-chip" id="ms-chip" hidden><span></span><button type="button" aria-label="Cancel reply">✕</button></div>
@@ -1685,23 +1685,21 @@ if (isOwner) {
     if (!memberList.some(x => x.id === id)) await loadMembersPane();
     if (memberList.some(x => x.id === id)) openMember(id, tab); else toast("That member could not be found.", "alert");
   }
-  async function deleteMemberMessages(rows, label) {
-    if (!rows.length) { toast("Nothing to delete."); return; }
-    if (!await ask(label + " (" + rows.length + " message" + (rows.length === 1 ? "" : "s") + "). This can't be undone.", "DELETE")) return;
+  async function deleteMemberMessages(rows, label) {                 // clearing hides it from the member's side; the shop keeps its own copy (and pictures)
+    if (!rows.length) { toast("Nothing to clear."); return; }
+    if (!await ask(label + " (" + rows.length + " message" + (rows.length === 1 ? "" : "s") + ") from the member's side? You keep your copy.", "CLEAR")) return;
     const ids = rows.map(m => m.id).filter(id => id != null);
-    const { data, error } = await supabase.from("messages").delete().in("id", ids).select("id");
-    if (error) { console.error(error); toast("Could not delete them.", "alert"); return; }
-    const paths = rows.map(photoOf).filter(Boolean).map(p => p.path);
-    if (paths.length) { try { await supabase.storage.from("nightshop-photos").remove(paths); } catch { /* ignore */ } }
-    toast("Deleted " + (data || []).length + ".");
+    const { data, error } = await supabase.from("messages").update({ member_hidden: true }).in("id", ids).select("id");
+    if (error) { console.error(error); toast("Could not clear them.", "alert"); return; }
+    toast("Cleared " + (data || []).length + " on their side.");
     await loadOwnerMessages(); renderMemberSheet();
   }
   $("#ms-pane-msgs").addEventListener("click", event => {
     const b = event.target.closest("[data-ms-act]"); if (!b || !openMemberId) return;
     const mine = ownerPlain().filter(m => m.customer_id === openMemberId);
     if (b.dataset.msAct === "done") { const open = mine.filter(m => !hasDone(m)); if (!open.length) toast("Nothing open."); else setMessageDone(open.map(m => m.id).join(","), true).then(renderMemberSheet); }
-    else if (b.dataset.msAct === "old") deleteMemberMessages(mine.filter(m => Date.now() - new Date(m.created_at) > 30 * 864e5), "Delete messages older than 30 days");
-    else deleteMemberMessages(mine, "Clear every message with this member");
+    else if (b.dataset.msAct === "old") deleteMemberMessages(mine.filter(m => Date.now() - new Date(m.created_at) > 30 * 864e5), "Clear messages older than 30 days");
+    else deleteMemberMessages(mine, "Clear every message");
   });
   $("#ms-call-voice").addEventListener("click", () => { if (openMemberId) calls.start(openMemberId, "voice", $("#ms-name").textContent); });
   $("#ms-call-video").addEventListener("click", () => { if (openMemberId) calls.start(openMemberId, "video", $("#ms-name").textContent); });
@@ -1727,7 +1725,7 @@ if (isOwner) {
       if (error) { toast("Could not delete it.", "alert"); return; }
       await loadOwnerMessages(); renderMemberSheet(); return;
     }
-    deleteMemberMessages([row], isDM(row) ? "Delete this message" : "Delete this message and the reply attached to it");
+    deleteMemberMessages([row], isDM(row) ? "Delete this message" : "Clear this message and its reply");
   }, b => setMsReply(b.dataset.q));
   $("#ms-photo").addEventListener("click", () => { $("#ms-file").value = ""; $("#ms-file").click(); });
   $("#ms-file").addEventListener("change", async event => {

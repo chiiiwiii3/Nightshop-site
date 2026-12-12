@@ -22,6 +22,11 @@ export function initCalls({ supabase, me, isOwner, nameOf, toast }) {
         <button type="button" id="call-end" class="end" aria-label="Hang up">📞</button>
       </div>
     </div>
+    <div id="call-sure" class="call-ui call-incoming" hidden>
+      <div class="call-info"><div class="call-ava" aria-hidden="true">👤</div><b id="call-sure-name"></b><small id="call-sure-kind"></small></div>
+      <div class="call-btns call-sure-btns"><button type="button" id="call-sure-no" class="end" aria-label="Cancel">✕</button><button type="button" id="call-sure-yes" class="ok" aria-label="Call">📞</button></div>
+      <p class="call-sure-lbl"><span>Cancel</span><span>Call</span></p>
+    </div>
     <div id="call-in" class="call-ui call-incoming" hidden>
       <div class="call-info"><div class="call-ava" aria-hidden="true">👤</div><b id="call-in-name"></b><small id="call-in-kind"></small></div>
       <div class="call-btns"><button type="button" id="call-decline" class="end" aria-label="Decline">✕</button><button type="button" id="call-accept" class="ok" aria-label="Answer">📞</button></div>
@@ -64,7 +69,7 @@ export function initCalls({ supabase, me, isOwner, nameOf, toast }) {
     const s = Math.floor((Date.now() - cur.started) / 1000); status(String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0")); cur.tt = setTimeout(tick, 1000);
   }
   function showCall(name, kind) {
-    $("#call-name").textContent = name; status("Calling…"); ui.hidden = false; ui.classList.toggle("video", kind === "video"); ui.classList.remove("live");
+    $("#call-name").textContent = name; status("Calling… tap red to cancel"); ui.hidden = false; ui.classList.toggle("video", kind === "video"); ui.classList.remove("live");
     $("#call-cam").hidden = kind !== "video"; $("#call-mute").textContent = "🎙️";
   }
   function attachLocal(stream, kind) { cur.stream = stream; local.srcObject = stream; local.hidden = kind !== "video"; stream.getTracks().forEach(t => cur.pc.addTrack(t, stream)); }
@@ -84,8 +89,16 @@ export function initCalls({ supabase, me, isOwner, nameOf, toast }) {
   }
 
   /* ---------- placing a call ---------- */
+  function sure(label, kind) {                                       // "Call Lu’s Lounge?" so a stray tap never rings anyone
+    return new Promise(done => {
+      const box = $("#call-sure"); $("#call-sure-name").textContent = label || "Call"; $("#call-sure-kind").textContent = kind === "video" ? "Start a video call?" : "Start a voice call?";
+      const end = ok => { box.hidden = true; $("#call-sure-yes").onclick = $("#call-sure-no").onclick = null; done(ok); };
+      $("#call-sure-yes").onclick = () => end(true); $("#call-sure-no").onclick = () => end(false); box.hidden = false;
+    });
+  }
   async function start(memberId, kind, label) {
     if (cur) return;
+    if (!await sure(label, kind)) return;
     if (!navigator.mediaDevices || !window.RTCPeerConnection) { toast("This phone's browser can't make calls.", "alert"); return; }
     const stream = await media(kind); if (!stream) return;
     build({ kind, side: "caller" }); showCall(label || "Calling", kind); attachLocal(stream, kind);

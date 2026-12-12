@@ -641,4 +641,6 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 .call-btns{position:absolute;z-index:3;left:0;right:0;bottom:calc(36px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;gap:22px}
 .call-incoming .call-btns{position:relative;bottom:auto}
 .call-btns button{width:68px;height:68px;border-radius:50%;padding:0;font-size:28px;border:0;background:rgba(255,255,255,.18);color:#fff;box-shadow:none}
-.call-btns button.end{background:#e5484d}.call-btns button.end:not(#call-decline){transform:rotate(135deg)}.call-btns button.ok{background:#22b45f}
+.call-btns button.end{background:#e5484d}.call-btns button.end:not(#call-decline):not(#call-sure-no){transform:rotate(135deg)}.call-btns button.ok{background:#22b45f}
+
+.call-sure-btns{gap:56px}.call-sure-lbl{display:flex;justify-content:center;gap:56px;margin:10px 0 0;color:#fff;font-size:.8rem;opacity:.8}.call-sure-lbl span{width:68px;text-align:center}

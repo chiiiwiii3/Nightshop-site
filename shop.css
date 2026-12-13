@@ -644,3 +644,5 @@ html:has(#shop-app .nsx),body:has(#shop-app .nsx){overflow:hidden;height:100%;ov
 .call-btns button.end{background:#e5484d}.call-btns button.end:not(#call-decline):not(#call-sure-no){transform:rotate(135deg)}.call-btns button.ok{background:#22b45f}
 
 .call-sure-btns{gap:56px}.call-sure-lbl{display:flex;justify-content:center;gap:56px;margin:10px 0 0;color:#fff;font-size:.8rem;opacity:.8}.call-sure-lbl span{width:68px;text-align:center}
+
+.status-cancelled{color:#a8a8b3;border-color:#6d6d7a}.cancel-order{color:#ff8da1;border-color:#ff4a68}

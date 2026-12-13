@@ -20,6 +20,7 @@ export function plan(table, type, rec, old) {
   if (!rec) return out;
   if (table === "orders") {
     if (type === "INSERT") push("owners", "New order 🛎️", "o-order:" + rec.id, "order-" + rec.id);
+    if (type === "UPDATE" && old && old.status !== rec.status && String(rec.status) === "cancelled") push("owners", "Order cancelled", "o-order:" + rec.id, "order-" + rec.id);
     if (type === "UPDATE" && old && old.status !== rec.status && rec.customer_id) {
       const s = String(rec.status || "").toLowerCase();
       const text = { confirmed: "Your order is confirmed ✅", denied: "Your order was declined", waitlisted: "Your order is on the waitlist ⏳", done: "Your order is complete ✅" }[s];

@@ -45,7 +45,7 @@ const safe = value => { const el = document.createElement("span"); el.textConten
 const money = value => "$" + Number(value || 0).toFixed(2);
 const when = value => new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const cls = value => String(value || "").replace(/[^a-z]/gi, "").toLowerCase();
-const STATUS_LABEL = { pending: "Waiting", confirmed: "Confirmed ✅", denied: "Denied", waitlisted: "Waitlist ⏳", done: "Done ✅" };
+const STATUS_LABEL = { pending: "Waiting", confirmed: "Confirmed ✅", denied: "Denied", waitlisted: "Waitlist ⏳", done: "Done ✅", cancelled: "Cancelled" };
 const statusLabel = status => STATUS_LABEL[cls(status)] || safe(status);
 
 /* pop-up notice; pass onClick to make it tappable (it jumps straight to the conversation) */
@@ -797,7 +797,7 @@ const threadFor = (orderId, messages, customerId) => messages
 const replyLines = reply => String(reply || "").split("\n").map(line => line.trim()).filter(line => line && line !== DONE);
 const hasDone = m => String(m?.reply || "").split("\n").some(line => line.trim() === DONE);
 const isDone = (order, thread) => cls(order.status) === "done" || thread.some(hasDone);
-const isFinished = (order, thread) => isDone(order, thread) || cls(order.status) === "denied";   // finished orders live in History
+const isFinished = (order, thread) => isDone(order, thread) || cls(order.status) === "denied" || cls(order.status) === "cancelled";   // finished orders live in History
 const stripDone = reply => String(reply || "").split("\n").filter(line => line.trim() !== DONE).join("\n").trim();
 const myChoice = thread => thread.some(m => ["delivery", "meetup"].includes(parseTagged(m).kind));
 
@@ -925,7 +925,15 @@ $("#thread-form").addEventListener("submit", async event => {
   await loadMessages();
   const log = $("#thread-log"); log.scrollTop = log.scrollHeight;
 });
-$("#order-history").addEventListener("click", event => {
+$("#order-history").addEventListener("click", async event => {
+  const stop = event.target.closest("[data-cancel-order]");
+  if (stop) {                                                          // accidental order: take it back while the shop hasn't answered
+    if (!await ask("Cancel this order? The shop will see that you cancelled it.", "CANCEL ORDER")) return;
+    const { data, error } = await supabase.rpc("member_cancel_order", { p_id: stop.dataset.cancelOrder });
+    if (error) { console.error(error); toast("Could not cancel it.", "alert"); return; }
+    toast(data ? "Order cancelled." : "It was already answered, so it can't be cancelled now. Message the shop.", data ? "info" : "alert");
+    await loadOrders(); renderMyOrders(); return;
+  }
   const button = event.target.closest("[data-thread]"); if (button) openThread(button.dataset.thread);
 });
 
@@ -1340,7 +1348,7 @@ function renderMyOrders() {
     const info = `<div><b>${safe(o.item)}</b><small>${safe(o.quantity)} · ${money(o.total_amount)} · ${when(o.created_at)}</small></div>${pill}`;
     if (myTab === "history") return `<div class="row-card" data-order-card="${safe(o.id)}">${info}</div>`;   // the conversation is closed and gone
     const last = [...thread].reverse().flatMap(m => replyLines(m.reply).reverse())[0];
-    return `<div class="row-card" data-order-card="${safe(o.id)}">${info}${last ? `<div class="reply">🕴️ ${safe(last)}</div>` : ""}<button type="button" class="ghost open-thread" data-thread="${safe(o.id)}">💬 Conversation · add directions or changes</button></div>`;
+    return `<div class="row-card" data-order-card="${safe(o.id)}">${info}${last ? `<div class="reply">🕴️ ${safe(last)}</div>` : ""}<button type="button" class="ghost open-thread" data-thread="${safe(o.id)}">💬 Conversation · add directions or changes</button>${cls(o.status) === "pending" ? `<button type="button" class="ghost cancel-order" data-cancel-order="${safe(o.id)}">✕ Cancel this order</button>` : ""}</div>`;
   }).join("") || (myTab === "history" ? "No past orders yet." : "No open orders."));
 }
 /* open an order from an alert: open orders open their chat, finished ones show in History */
@@ -1864,7 +1872,7 @@ if (isOwner) {
         ? `<div class="thread-box"><span class="fulfil-tag">CONVERSATION</span><div class="chat">${ownerBubbles(thread, name)}</div>${done ? '<div class="bubble sys">✅ Done</div>' : `<form class="msg-bar small-bar" data-msg="${safe(target.id ?? "")}" data-append="1"><input data-draft="r:${safe(target.id ?? "")}" name="reply" maxlength="500" placeholder="Reply to ${safe(name)}…" autocomplete="off" required><button type="submit" aria-label="Send reply">➤</button></form>`}</div>`
         : '<small class="pending-note">No conversation yet (older order)</small>';
       const pill = done ? '<span class="status status-done">Done ✅</span>' : `<span class="status status-${cls(o.status)}">${statusLabel(o.status)}</span>`;
-      return `<div class="row-card order-card ${!done && cls(o.status) === "pending" ? "is-new" : ""} ${done ? "is-done" : ""}" data-order-card="${safe(o.id)}"><div><span class="o-name" data-open-member="${safe(o.customer_id)}" role="button" tabindex="0">${safe(name)} 👤</span><b>${safe(o.item)}</b><small>${safe(o.quantity)} · ${money(o.total_amount)} · ${when(o.created_at)}</small></div>${pill}<div class="decide">${done ? `<button type="button" class="d-wait" data-reopen="${safe(o.id)}">↩ Reopen</button>` : `<button type="button" class="d-confirm" data-order="${safe(o.id)}" data-status="confirmed">Confirm</button><button type="button" class="d-deny" data-order="${safe(o.id)}" data-status="denied" ${cls(o.status) === "denied" ? "disabled" : ""}>Deny</button><button type="button" class="d-wait" data-order="${safe(o.id)}" data-status="waitlisted">Waitlist</button><button type="button" class="d-done" data-done="${safe(o.id)}">Done</button>`}</div>${cls(o.status) === "denied" ? "" : `<button type="button" class="bal-add ${ownerCharged.has(o.id) ? "on" : ""}" data-charge="${safe(o.id)}">${ownerCharged.has(o.id) ? "✓ On their balance · tap to remove" : "💵 Add to balance · " + money(o.total_amount)}</button>`}${chat}</div>`;
+      return `<div class="row-card order-card ${!done && cls(o.status) === "pending" ? "is-new" : ""} ${done ? "is-done" : ""}" data-order-card="${safe(o.id)}"><div><span class="o-name" data-open-member="${safe(o.customer_id)}" role="button" tabindex="0">${safe(name)} 👤</span><b>${safe(o.item)}</b><small>${safe(o.quantity)} · ${money(o.total_amount)} · ${when(o.created_at)}</small></div>${pill}<div class="decide">${cls(o.status) === "cancelled" ? "<small>Cancelled by the member</small>" : done ? `<button type="button" class="d-wait" data-reopen="${safe(o.id)}">↩ Reopen</button>` : `<button type="button" class="d-confirm" data-order="${safe(o.id)}" data-status="confirmed">Confirm</button><button type="button" class="d-deny" data-order="${safe(o.id)}" data-status="denied" ${cls(o.status) === "denied" ? "disabled" : ""}>Deny</button><button type="button" class="d-wait" data-order="${safe(o.id)}" data-status="waitlisted">Waitlist</button><button type="button" class="d-done" data-done="${safe(o.id)}">Done</button>`}</div>${cls(o.status) === "denied" ? "" : `<button type="button" class="bal-add ${ownerCharged.has(o.id) ? "on" : ""}" data-charge="${safe(o.id)}">${ownerCharged.has(o.id) ? "✓ On their balance · tap to remove" : "💵 Add to balance · " + money(o.total_amount)}</button>`}${chat}</div>`;
     }).join("") || (ownerTab === "history" ? "No past orders yet." : "No open orders."));
   }
   const orderCard = id => $('#owner-orders [data-order-card="' + id + '"]');

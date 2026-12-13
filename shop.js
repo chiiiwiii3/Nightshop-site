@@ -821,6 +821,7 @@ $("#place-order").addEventListener("click", async () => {
   }
   const order = computeOrder();
   if (selected.kind === "amount" && (!Number.isFinite(order.total) || order.total < 20 || order.total > 10000 || order.total % 5 !== 0)) { note.textContent = "Choose $20 or more in $5 steps."; return; }
+  if (!await ask("Send this order? " + order.item + " · " + order.quantity + " · " + money(order.total) + ". The shop gets alerted right away.", "SEND")) { note.textContent = "Not sent."; return; }
   const color = COLORS[selected.kind === "amount" ? selected.color : "gold"], orderMsg = $("#order-msg").value.trim().slice(0, 400);
   const go = $("#place-order"); go.disabled = true; note.textContent = "Sending…";
   const { error } = await supabase.from("orders").insert({ customer_id: user.id, item: order.item, quantity: order.quantity, total_amount: order.total });

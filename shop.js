@@ -263,7 +263,7 @@ root.innerHTML = `
         <h3 class="ms-h">RECENT ORDERS</h3>
         <div id="ms-orders" class="pf-ledger"></div>
       </div>
-      <div id="ms-pane-msgs" hidden><div class="ms-tools"><button type="button" class="ghost" data-ms-act="done">✅ Close open messages</button><button type="button" class="ghost" data-ms-act="old">🗑 Clear older than 30 days</button><button type="button" class="ghost" data-ms-act="all">🗑 Clear all messages</button></div><div id="ms-chat"></div></div>
+      <div id="ms-pane-msgs" hidden><div class="ms-tools"><button type="button" class="ghost" data-ms-act="done">✅ Close open messages</button><button type="button" class="ghost" data-ms-act="old">🗑 Clear older than 30 days</button><button type="button" class="ghost" data-ms-act="all">🗑 Clear all messages</button><button type="button" class="ghost" data-ms-act="cleared" id="ms-cleared">👁 Show cleared</button></div><div id="ms-chat"></div></div>
       </div>
       <div class="ms-foot" hidden>
       <div class="reply-chip" id="ms-chip" hidden><span></span><button type="button" aria-label="Cancel reply">✕</button></div>
@@ -1715,6 +1715,7 @@ if (isOwner) {
   }
   $("#ms-pane-msgs").addEventListener("click", event => {
     const b = event.target.closest("[data-ms-act]"); if (!b || !openMemberId) return;
+    if (b.dataset.msAct === "cleared") { showCleared = !showCleared; b.textContent = showCleared ? "🙈 Hide cleared" : "👁 Show cleared"; loadOwnerMessages().then(renderMemberSheet); return; }
     const mine = ownerPlain().filter(m => m.customer_id === openMemberId);
     if (b.dataset.msAct === "done") { const open = mine.filter(m => !hasDone(m)); if (!open.length) toast("Nothing open."); else setMessageDone(open.map(m => m.id).join(","), true).then(renderMemberSheet); }
     else if (b.dataset.msAct === "old") deleteMemberMessages(mine.filter(m => Date.now() - new Date(m.created_at) > 30 * 864e5), "Clear messages older than 30 days", true);
@@ -1723,7 +1724,7 @@ if (isOwner) {
   $("#ms-call-voice").addEventListener("click", () => { if (openMemberId) calls.start(openMemberId, "voice", $("#ms-name").textContent); });
   $("#ms-call-video").addEventListener("click", () => { if (openMemberId) calls.start(openMemberId, "video", $("#ms-name").textContent); });
   $("#ms-tabs").addEventListener("click", event => { const b = event.target.closest("[data-mstab]"); if (b) setMsTab(b.dataset.mstab); });
-  function openMember(id, tab = "profile") { openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; setMsTab(tab); }
+  function openMember(id, tab = "profile") { if (showCleared) { showCleared = false; loadOwnerMessages(); } $("#ms-cleared").textContent = "👁 Show cleared"; openMemberId = id; $("#ms-status").textContent = ""; $("#ms-text").value = ""; renderMemberSheet(); memberSheet.hidden = false; setMsTab(tab); }
   $("#mem-list").addEventListener("click", event => { const row = event.target.closest("[data-member]"); if (row) openMember(row.dataset.member); });
   $("#mem-list").addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { const row = event.target.closest("[data-member]"); if (row) { event.preventDefault(); openMember(row.dataset.member); } } });
   document.addEventListener("click", async event => {            // names anywhere (orders, messages, balances) open the member profile + message box
@@ -1787,7 +1788,7 @@ if (isOwner) {
   });
 
   const knownPending = new Set();
-  let ownerOrdersLoaded = false, ownerOrders = [], ownerMsgs = [];
+  let ownerOrdersLoaded = false, ownerOrders = [], ownerMsgs = [], showCleared = false;   // showCleared: owner-only peek at messages you tidied away
   const ownerNames = new Map();
   const learnNames = async ids => { (await names(ids)).forEach((value, key) => ownerNames.set(key, value)); };
 
@@ -1986,7 +1987,7 @@ if (isOwner) {
     ownerHelpRender();
     refreshOwnerCounts();
     if (helpRows.length || ownerFreshMsgs) $$("#open-profile, .spot-profile").forEach(el => el.classList.add("has-new"));
-    ownerMsgs = all.filter(m => !isHelpRow(m) && !m.owner_hidden);
+    ownerMsgs = all.filter(m => !isHelpRow(m) && (showCleared || !m.owner_hidden));
     if (msChatOpen()) { const stamp = new Date().toISOString(); ownerMsgs.forEach(m => { if (m.customer_id === openMemberId && !m.owner_read_at) m.owner_read_at = stamp; }); supabase.rpc("owner_mark_read", { p_customer: openMemberId }); }
     await learnNames(ownerMsgs.map(m => m.customer_id));
     renderOwnerMessages();

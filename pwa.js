@@ -249,3 +249,14 @@ document.addEventListener("click", e => {
   const DISGUISE_ON = false;                                      // switched off for now; any disguise saved earlier is cleared
   if (DISGUISE_ON) { apply(); receive(); } else restore();
 })();
+
+/* light deterrent against casual snooping: no long-press/right-click menu outside text fields, no view-source or devtools shortcuts.
+   This only stops casual poking; real protection is the server rules, since a website's code is always visible to its visitors. */
+(() => {
+  const typing = t => t && t.closest && t.closest("input, textarea, [contenteditable]");
+  document.addEventListener("contextmenu", e => { if (!typing(e.target)) e.preventDefault(); });
+  document.addEventListener("keydown", e => {
+    const k = String(e.key || "").toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (k === "f12" || (mod && e.shiftKey && ["i", "j", "c"].includes(k)) || (mod && ["u", "s"].includes(k))) e.preventDefault();
+  });
+})();

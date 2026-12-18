@@ -1,7 +1,7 @@
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from "./supabase-client.js";
 import { claimDevice } from "./device.js";
 
-const SHOP_VERSION = "nightshop-hall-82";
+const SHOP_VERSION = "nightshop-hall-83";
 
 const form = document.querySelector("#login-form");
 const note = document.querySelector("#status-note");

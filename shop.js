@@ -10,8 +10,9 @@ async function kickedOut() {                                       // another ph
   try { await supabase.auth.signOut(); } catch { /* ignore */ }
   location.reload();
 }
-if (await checkDevice(user.id) === "other") { await kickedOut(); throw new Error("This account is signed in on another phone."); }
-const deviceWatch = async () => { if (!document.hidden && await checkDevice(user.id) === "other") kickedOut(); };
+const ownerEarly = (await supabase.from("profiles").select("is_owner").eq("id", user.id).maybeSingle()).data?.is_owner === true;   // the owner is never signed out automatically
+if (!ownerEarly && await checkDevice(user.id) === "other") { await kickedOut(); throw new Error("This account is signed in on another phone."); }
+const deviceWatch = async () => { if (!ownerEarly && !document.hidden && await checkDevice(user.id) === "other") kickedOut(); };
 async function clearAlerts() {                                    // you're looking at the app: take the old alerts (and the icon count) off the phone
   try { const reg = await navigator.serviceWorker?.getRegistration(); const list = reg?.getNotifications ? await reg.getNotifications() : []; list.forEach(n => n.close()); } catch { /* ignore */ }
   try { navigator.clearAppBadge?.(); } catch { /* ignore */ }
@@ -1310,13 +1311,14 @@ function showLock() {
   });
 }
 async function leaveSignOut() {
+  if (isOwner) return;
   try { localStorage.removeItem(AWAY_KEY); sessionStorage.setItem("ns-idle", "left"); } catch { /* storage blocked */ }
   try { await supabase.auth.signOut(); } catch { /* ignore */ }
   location.reload();
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    if (picking()) return;
+    if (picking() || isOwner) return;
     hiddenAt = Date.now();
     if (getPin()) showLock(); else { try { localStorage.setItem(AWAY_KEY, "1"); } catch { /* ignore */ } }
   } else if (!getPin() && !picking() && hiddenAt) leaveSignOut();
@@ -1324,7 +1326,7 @@ document.addEventListener("visibilitychange", () => {
 showLock();
 try {
   const navType = performance.getEntriesByType("navigation")[0]?.type;
-  if (!getPin() && localStorage.getItem(AWAY_KEY)) { if (navType === "reload") localStorage.removeItem(AWAY_KEY); else leaveSignOut(); }   // opened again after being away (a plain refresh doesn't count)
+  if (!isOwner && !getPin() && localStorage.getItem(AWAY_KEY)) { if (navType === "reload") localStorage.removeItem(AWAY_KEY); else leaveSignOut(); }   // opened again after being away (a plain refresh doesn't count)
 } catch { /* ignore */ }
 
 /* ---------- member: order history + replies ---------- */
@@ -1481,7 +1483,7 @@ const IDLE_MS = 12 * 60 * 60 * 1000;
 let lastActive = Date.now(), idleOut = false;
 ["pointerdown", "pointermove", "keydown", "touchstart", "wheel", "input"].forEach(ev => addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true, capture: true }));
 const idleCheck = async () => {
-  if (idleOut || Date.now() - lastActive < IDLE_MS) return;
+  if (isOwner || idleOut || Date.now() - lastActive < IDLE_MS) return;
   idleOut = true;
   try { sessionStorage.setItem("ns-idle", "1"); } catch { /* storage blocked */ }
   try { await supabase.auth.signOut(); } catch { /* ignore */ }

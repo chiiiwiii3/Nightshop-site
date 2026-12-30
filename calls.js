@@ -18,6 +18,7 @@ export function initCalls({ supabase, me, isOwner, nameOf, toast }) {
       <div class="call-info"><div class="call-ava" aria-hidden="true">👤</div><b id="call-name"></b><small id="call-status"></small></div>
       <div class="call-btns">
         <button type="button" id="call-mute" aria-label="Mute microphone">🎙️</button>
+        <button type="button" id="call-spk" aria-label="Speaker on or off">🔈</button>
         <button type="button" id="call-cam" aria-label="Turn camera on or off">📷</button>
         <button type="button" id="call-end" class="end" aria-label="Hang up">📞</button>
       </div>
@@ -71,7 +72,25 @@ export function initCalls({ supabase, me, isOwner, nameOf, toast }) {
   function showCall(name, kind) {
     $("#call-name").textContent = name; status("Calling… tap red to cancel"); ui.hidden = false; ui.classList.toggle("video", kind === "video"); ui.classList.remove("live");
     $("#call-cam").hidden = kind !== "video"; $("#call-mute").textContent = "🎙️";
+    speaker(kind === "video", true);                                              // voice calls start at the ear, video calls start on speaker
   }
+  /* speaker or earpiece. The app (APK) switches the phone itself; in a browser it is best effort: iPhone/Android Chrome may not let a web page choose. */
+  let spkOn = false;
+  async function speaker(on, quiet) {
+    spkOn = on; const b = $("#call-spk"); b.textContent = on ? "🔊" : "🔈"; b.classList.toggle("on", on);
+    let did = false;
+    try { if (window.NightshopNative && window.NightshopNative.setSpeaker) { window.NightshopNative.setSpeaker(on); did = true; } } catch { /* ignore */ }
+    try { if (navigator.audioSession) { navigator.audioSession.type = on ? "playback" : "play-and-record"; did = true; } } catch { /* ignore */ }
+    try {
+      if (remote.setSinkId && navigator.mediaDevices.enumerateDevices) {
+        const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audiooutput");
+        const want = outs.find(d => on ? /speaker/i.test(d.label) : /ear|handset|receiver|phone/i.test(d.label) && !/speaker/i.test(d.label));
+        if (want) { await remote.setSinkId(want.deviceId); did = true; }
+      }
+    } catch { /* ignore */ }
+    if (!did && !quiet) toast("This phone's browser can't switch it. Use the volume or speaker control on your phone.", "");
+  }
+  $("#call-spk").addEventListener("click", () => speaker(!spkOn, false));
   function attachLocal(stream, kind) { cur.stream = stream; local.srcObject = stream; local.hidden = kind !== "video"; stream.getTracks().forEach(t => cur.pc.addTrack(t, stream)); }
   async function pullIce() {
     if (!cur || !cur.id) return;

@@ -83,6 +83,14 @@ public class MainActivity extends Activity {
             }
             return "{\"native\":true,\"hidden\":" + hidden() + ",\"code\":\"" + prefs().getString("code", "") + "\",\"dialOk\":" + dialOk + ",\"dialOn\":" + dialOn + "}";
         }
+        /** Calls: speakerphone on or off (earpiece). */
+        @JavascriptInterface public void setSpeaker(boolean on) {
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                am.setMode(android.media.AudioManager.MODE_IN_COMMUNICATION);
+                am.setSpeakerphoneOn(on);
+            } catch (Exception ignored) { }
+        }
         @JavascriptInterface public void openBrowser(String url) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { }
         }
